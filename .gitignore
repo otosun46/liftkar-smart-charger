@@ -1,0 +1,28 @@
+# STM32CubeIDE / GCC Build Ciktilari
+Debug/
+Release/
+build/
+*.o
+*.d
+*.elf
+*.bin
+*.hex
+*.map
+*.list
+*.su
+*.cyclo
+*.srec
+
+# CubeIDE / Eclipse Makineye Ozel Gecici Dosyalar
+.metadata/
+.mxproject
+*.launch
+*.bak
+*.tmp
+*.log
+
+# OS & Editor Artiklari
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/

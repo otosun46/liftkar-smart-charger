@@ -1,5 +1,0 @@
-../Core/Src/adc_sense.c:19:17:read_channel_avg	3
-../Core/Src/adc_sense.c:38:6:AdcSense_Init	1
-../Core/Src/adc_sense.c:46:6:AdcSense_CalibrateZero	9
-../Core/Src/adc_sense.c:74:6:AdcSense_Update	10
-../Core/Src/adc_sense.c:129:26:AdcSense_Get	1

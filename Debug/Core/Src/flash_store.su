@@ -1,6 +1,0 @@
-../Core/Src/flash_store.c:83:25:ChargerConfig_GetProfile	16	static
-../Core/Src/flash_store.c:94:17:calc_checksum	32	static
-../Core/Src/flash_store.c:106:13:slot_is_erased	24	static
-../Core/Src/flash_store.c:117:6:FlashStore_SetDefaults	24	static
-../Core/Src/flash_store.c:133:6:FlashStore_Init	72	static
-../Core/Src/flash_store.c:167:6:FlashStore_Save	104	static
