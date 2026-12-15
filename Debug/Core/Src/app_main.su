@@ -1,0 +1,2 @@
+../Core/Src/app_main.c:20:6:App_Init	16	static
+../Core/Src/app_main.c:44:6:App_Loop	32	static

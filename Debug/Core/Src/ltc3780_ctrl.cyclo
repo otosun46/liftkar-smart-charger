@@ -1,0 +1,11 @@
+../Core/Src/ltc3780_ctrl.c:9:14:clampf	3
+../Core/Src/ltc3780_ctrl.c:16:13:apply_vcmd_to_pwm	1
+../Core/Src/ltc3780_ctrl.c:24:6:LtcCtrl_Init	2
+../Core/Src/ltc3780_ctrl.c:35:6:LtcCtrl_Disable	1
+../Core/Src/ltc3780_ctrl.c:43:6:LtcCtrl_Enable	1
+../Core/Src/ltc3780_ctrl.c:49:6:LtcCtrl_IsEnabled	1
+../Core/Src/ltc3780_ctrl.c:54:6:LtcCtrl_SetPwmPercent	6
+../Core/Src/ltc3780_ctrl.c:66:7:LtcCtrl_GetPwmPercent	1
+../Core/Src/ltc3780_ctrl.c:71:6:LtcCtrl_PresetVoltage	1
+../Core/Src/ltc3780_ctrl.c:77:6:LtcCtrl_RegulateStep	3
+../Core/Src/ltc3780_ctrl.c:103:7:LtcCtrl_GetCmdVoltage	1
