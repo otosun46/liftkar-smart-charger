@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0b1120" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <title>Liftkar Akıllı Şarj</title>
+  <title>Liftkar Akıllı Şarj V3</title>
   <style>
     :root {
       --bg: #0b1120;
@@ -19,236 +19,421 @@
       --yellow: #f59e0b;
       --red: #ef4444;
       --purple: #a78bfa;
+      --teal: #14b8a6;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { background: var(--bg); color: var(--text); padding: 14px; max-width: 520px; margin: 0 auto; padding-bottom: 40px; }
-    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-    h1 { font-size: 1.15rem; font-weight: 700; }
-    .sub { font-size: 0.78rem; color: var(--muted); }
+    body { background: var(--bg); color: var(--text); padding: 12px; max-width: 540px; margin: 0 auto; padding-bottom: 48px; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px; }
+    h1 { font-size: 1.1rem; font-weight: 700; }
+    .sub { font-size: 0.75rem; color: var(--muted); }
     .btn {
-      border: none; border-radius: 10px; padding: 10px 14px; font-weight: 600; font-size: 0.88rem;
+      border: none; border-radius: 10px; padding: 9px 12px; font-weight: 600; font-size: 0.85rem;
       cursor: pointer; transition: opacity 0.15s, transform 0.1s; color: #fff;
     }
     .btn:active { transform: scale(0.97); }
     .btn:disabled { opacity: 0.4; cursor: not-allowed; }
     .btn-connect { background: #2563eb; }
     .btn-disconnect { background: #475569; }
-    .btn-start { background: #16a34a; flex: 1; padding: 13px; font-size: 0.98rem; }
-    .btn-stop { background: #dc2626; flex: 1; padding: 13px; font-size: 0.98rem; }
-    .btn-sec { background: #1e293b; border: 1px solid var(--card-border); color: var(--text); flex: 1; }
+    .btn-icon { background: #1e293b; border: 1px solid var(--card-border); padding: 8px 10px; font-size: 0.9rem; }
+    .btn-start { background: #16a34a; flex: 1; padding: 12px; font-size: 0.95rem; }
+    .btn-stop { background: #dc2626; flex: 1; padding: 12px; font-size: 0.95rem; }
+    .btn-sec { background: #1e293b; border: 1px solid var(--card-border); color: var(--text); flex: 1; font-size: 0.8rem; }
     .btn-sec.active { background: #1d4ed8; border-color: #3b82f6; }
-    .btn-health { background: #0f766e; padding: 8px 12px; font-size: 0.82rem; }
+    .btn-health { background: #0f766e; padding: 7px 11px; font-size: 0.8rem; }
+    .btn-purple { background: #6d28d9; }
+    .btn-warn { background: #b45309; }
 
     .status-banner {
       background: var(--card); border: 1px solid var(--card-border); border-radius: 14px;
-      padding: 13px 15px; margin-bottom: 10px;
+      padding: 12px 14px; margin-bottom: 10px;
     }
-    .status-top { display: flex; justify-content: space-between; align-items: center; }
+    .status-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
     .badge {
-      display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 700;
+      display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 0.74rem; font-weight: 700;
       background: #1e293b; color: var(--muted);
     }
-    .st-BULK, .st-SOFT, .st-HEALTH { background: rgba(245,158,11,0.18); color: var(--yellow); }
+    .st-BULK, .st-SOFT, .st-HEALTH, .st-CALCABLE { background: rgba(245,158,11,0.18); color: var(--yellow); }
     .st-ABS { background: rgba(56,189,248,0.18); color: var(--blue); }
-    .st-FLOAT { background: rgba(34,197,94,0.18); color: var(--green); }
+    .st-FLOAT, .st-DONE { background: rgba(34,197,94,0.18); color: var(--green); }
     .st-FAULT { background: rgba(239,68,68,0.22); color: var(--red); }
-    .st-MAN_PWM { background: rgba(167,139,250,0.2); color: var(--purple); }
+    .st-PSU, .st-MAN_PWM { background: rgba(167,139,250,0.22); color: var(--purple); }
+    .st-WAKEUP { background: rgba(245,158,11,0.25); color: #fb923c; }
 
-    .bar-track { height: 7px; background: #0b1120; border-radius: 99px; overflow: hidden; margin-top: 8px; }
+    .bar-track { height: 7px; background: #0b1120; border-radius: 99px; overflow: hidden; margin-top: 7px; }
     .bar-fill { height: 100%; width: 0%; border-radius: 99px; transition: width 0.35s, background 0.35s; background: var(--blue); }
 
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-bottom: 10px; }
     .card {
       background: var(--card); border: 1px solid var(--card-border); border-radius: 14px;
-      padding: 12px 14px;
+      padding: 11px 13px;
     }
     .card-full { margin-bottom: 10px; }
-    .label { font-size: 0.73rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
-    .val { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-    .unit { font-size: 0.88rem; font-weight: 500; color: var(--muted); margin-left: 2px; }
-    .small-row { display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--muted); margin-top: 5px; }
+    .label { font-size: 0.71rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
+    .val { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .unit { font-size: 0.85rem; font-weight: 500; color: var(--muted); margin-left: 2px; }
+    .small-row { display: flex; justify-content: space-between; font-size: 0.76rem; color: var(--muted); margin-top: 4px; }
 
-    .row { display: flex; gap: 8px; margin-bottom: 9px; }
-    .prof-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+    /* Sekme Cubugu */
+    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+    .tab-btn {
+      background: var(--card); border: 1px solid var(--card-border); color: var(--muted);
+      border-radius: 10px; padding: 9px 6px; font-size: 0.79rem; font-weight: 700; cursor: pointer;
+    }
+    .tab-btn.active { background: #1d4ed8; border-color: #3b82f6; color: #fff; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .row { display: flex; gap: 7px; margin-bottom: 8px; flex-wrap: wrap; }
+    .prof-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 6px; }
     .prof-btn {
-      text-align: left; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--card-border);
+      text-align: left; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--card-border);
       background: #0f172a; color: var(--text); cursor: pointer; transition: border-color 0.15s, background 0.15s;
     }
     .prof-btn:disabled { opacity: 0.4; cursor: not-allowed; }
     .prof-btn.active { border-color: var(--blue); background: rgba(56,189,248,0.14); }
-    .prof-title { font-weight: 700; font-size: 0.84rem; }
-    .prof-sub { font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
+    .prof-title { font-weight: 700; font-size: 0.81rem; }
+    .prof-sub { font-size: 0.7rem; color: var(--muted); margin-top: 2px; }
 
-    .health-head { display: flex; justify-content: space-between; align-items: center; }
-    .health-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; text-align: center; }
-    .hm-box { background: #0c1324; border-radius: 10px; padding: 8px 6px; }
-    .hm-val { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-    .hm-lbl { font-size: 0.68rem; color: var(--muted); margin-top: 2px; }
-    .diag-line { margin-top: 9px; font-size: 0.8rem; padding: 7px 10px; border-radius: 8px; background: #0c1324; color: var(--muted); display: flex; justify-content: space-between; }
+    .health-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .health-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 9px; text-align: center; }
+    .hm-box { background: #0c1324; border-radius: 10px; padding: 7px 4px; }
+    .hm-val { font-size: 0.96rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .hm-lbl { font-size: 0.64rem; color: var(--muted); margin-top: 2px; }
+    .diag-line { margin-top: 8px; font-size: 0.78rem; padding: 7px 10px; border-radius: 8px; background: #0c1324; color: var(--muted); display: flex; justify-content: space-between; }
 
-    .slider-wrap { margin-top: 10px; }
+    .slider-wrap { margin-top: 9px; }
     input[type="range"] { width: 100%; accent-color: var(--blue); height: 6px; }
-    .slider-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 5px; }
+    .slider-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
 
-    canvas { width: 100%; height: 125px; display: block; margin-top: 6px; border-radius: 8px; background: #0a0f1d; }
-    details { background: var(--card); border: 1px solid var(--card-border); border-radius: 14px; padding: 11px 14px; margin-top: 10px; }
-    summary { cursor: pointer; font-weight: 600; font-size: 0.88rem; color: var(--muted); }
-    .log {
-      margin-top: 9px; background: #070b14; border-radius: 8px; padding: 8px; height: 110px;
-      overflow-y: auto; font-family: monospace; font-size: 0.73rem; color: #cbd5e1; white-space: pre-wrap;
+    .pill-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin: 8px 0; }
+    .pill {
+      background: #0f172a; border: 1px solid var(--card-border); color: var(--text);
+      border-radius: 8px; padding: 6px 2px; font-size: 0.74rem; font-weight: 600; cursor: pointer;
     }
-    .cmd-row { display: flex; gap: 8px; margin-top: 8px; }
+    .pill:hover { border-color: var(--purple); }
+
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+    .field label { display: block; font-size: 0.7rem; color: var(--muted); margin-bottom: 3px; }
+    .field input, .field select {
+      width: 100%; background: #070b14; border: 1px solid var(--card-border); color: var(--text);
+      border-radius: 8px; padding: 7px 9px; font-size: 0.84rem;
+    }
+
+    .fleet-list { margin-top: 10px; display: flex; flex-direction: column; gap: 7px; max-height: 260px; overflow-y: auto; }
+    .fleet-item {
+      background: #0c1324; border: 1px solid var(--card-border); border-radius: 10px;
+      padding: 8px 10px; display: flex; justify-content: space-between; align-items: center; font-size: 0.78rem;
+    }
+
+    canvas { width: 100%; height: 120px; display: block; margin-top: 6px; border-radius: 8px; background: #0a0f1d; }
+    details { background: var(--card); border: 1px solid var(--card-border); border-radius: 14px; padding: 11px 13px; margin-top: 10px; }
+    summary { cursor: pointer; font-weight: 600; font-size: 0.84rem; color: var(--muted); }
+    .log {
+      margin-top: 8px; background: #070b14; border-radius: 8px; padding: 8px; height: 115px;
+      overflow-y: auto; font-family: monospace; font-size: 0.72rem; color: #cbd5e1; white-space: pre-wrap;
+    }
+    .cmd-row { display: flex; gap: 7px; margin-top: 8px; }
     .cmd-row input {
       flex: 1; background: #070b14; border: 1px solid var(--card-border); color: var(--text);
-      border-radius: 8px; padding: 8px 10px; font-family: monospace; font-size: 0.84rem;
+      border-radius: 8px; padding: 8px 10px; font-family: monospace; font-size: 0.82rem;
     }
+    .note { font-size: 0.74rem; color: var(--muted); margin-top: 6px; line-height: 1.35; }
   </style>
 </head>
 <body>
   <header>
     <div>
-      <h1>Liftkar Akıllı Şarj</h1>
+      <h1>Liftkar Akıllı Şarj <span style="color:var(--blue);font-size:0.8rem;">V3</span></h1>
       <div class="sub" id="connInfo">JDY-23 BLE Bağlı Değil</div>
     </div>
-    <button class="btn btn-connect" id="btnConnect">BLE Bağlan</button>
+    <div style="display:flex; gap:6px; align-items:center;">
+      <button class="btn btn-icon" id="btnMute" disabled title="Buzzer Sesi" onclick="toggleMute()">🔊</button>
+      <button class="btn btn-connect" id="btnConnect">BLE Bağlan</button>
+    </div>
   </header>
 
   <div class="status-banner">
     <div class="status-top">
-      <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+      <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap;">
         <span class="badge" id="stBadge">BAĞLI DEĞİL</span>
         <span class="badge" id="batBadge">--</span>
         <span class="badge" id="modBadge">--</span>
+        <span class="badge" id="rngBadge" style="display:none;">--</span>
+        <span class="badge" id="sfBadge" style="display:none; color:var(--teal);">SPI</span>
       </div>
       <div style="text-align:right;">
-        <span style="font-size:0.74rem; color:var(--muted);">SÜRE </span>
+        <span style="font-size:0.72rem; color:var(--muted);">SÜRE </span>
         <strong style="font-variant-numeric:tabular-nums;" id="elSec">00:00</strong>
       </div>
     </div>
-    <div class="small-row" style="margin-top:8px;">
+    <div class="small-row" style="margin-top:7px;">
       <span>Tahmini Doluluk (SoC)</span>
       <strong id="socTxt">--%</strong>
     </div>
     <div class="bar-track"><div class="bar-fill" id="socBar"></div></div>
   </div>
 
-  <div id="errBanner" style="display:none; background:rgba(239,68,68,0.18); border:1px solid #ef4444; color:#fecaca; border-radius:12px; padding:10px 14px; margin-bottom:10px; font-size:0.86rem; justify-content:space-between; align-items:center;">
+  <div id="errBanner" style="display:none; background:rgba(239,68,68,0.18); border:1px solid #ef4444; color:#fecaca; border-radius:12px; padding:9px 13px; margin-bottom:10px; font-size:0.84rem; justify-content:space-between; align-items:center;">
     <span>Hata: <strong id="errText">--</strong></span>
-    <button class="btn" style="background:#ef4444; padding:6px 12px; font-size:0.8rem;" onclick="sendCmd('RESET')">Sıfırla</button>
+    <button class="btn" style="background:#ef4444; padding:6px 11px; font-size:0.78rem;" onclick="sendCmd('RESET')">Sıfırla</button>
   </div>
 
+  <!-- 4 CANLI TELEMETRİ KARTI -->
   <div class="grid">
     <div class="card">
-      <div class="label">Akü Voltajı</div>
+      <div class="label">Akü / Çıkış Voltajı</div>
       <div class="val" style="color:var(--blue);"><span id="vBat">--.-</span><span class="unit">V</span></div>
-      <div class="small-row"><span>PWM</span><span id="pwmVal">--%</span></div>
+      <div class="small-row"><span>Hedef: <b id="vTgt">--</b></span><span>PWM <b id="pwmVal">--%</b></span></div>
     </div>
     <div class="card">
-      <div class="label">Şarj Akımı</div>
+      <div class="label">Şarj / Çıkış Akımı</div>
       <div class="val" style="color:var(--green);"><span id="iBat">-.--</span><span class="unit">A</span></div>
-      <div class="small-row"><span>Hedef</span><span id="iTgt">-- A</span></div>
+      <div class="small-row"><span>Hedef: <b id="iTgt">-- A</b></span><span>Güç <b id="pwrW">-- W</b></span></div>
     </div>
     <div class="card">
       <div class="label">Araç Girişi (12V)</div>
       <div class="val"><span id="vIn">--.-</span><span class="unit">V</span></div>
-      <div class="small-row"><span>Güç</span><span id="pwrW">-- W</span></div>
+      <div class="small-row"><span>Basılan</span><b id="ahVal" style="color:var(--yellow);">0.00 Ah</b></div>
     </div>
     <div class="card">
-      <div class="label">Basılan Kapasite</div>
-      <div class="val" style="color:var(--yellow);"><span id="ahVal">0.00</span><span class="unit">Ah</span></div>
-      <div class="small-row"><span>MCU Sıcaklık</span><span id="tmpC">-- °C</span></div>
+      <div class="label">Ortam Sıcaklığı (NTC)</div>
+      <div class="val" id="ntcValWrap"><span id="ntcC">--.-</span><span class="unit">°C</span></div>
+      <div class="small-row"><span>MCU Sıcaklık</span><b id="tmpC">-- °C</b></div>
     </div>
   </div>
 
-  <!-- AKÜ SAĞLIĞI (SoH) KARTI -->
-  <div class="card card-full">
-    <div class="health-head">
-      <div>
-        <div class="label" style="margin-bottom:2px;">Akü Sağlığı (SoH) & İç Direnç</div>
-        <strong id="sohHeadline" style="font-size:0.95rem; color:var(--muted);">Henüz ölçülmedi</strong>
+  <!-- 3 SEKME -->
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('tabCharge', this)">Şarj & Sağlık</button>
+    <button class="tab-btn" onclick="switchTab('tabLab', this)">Lab PSU & Uyandır</button>
+    <button class="tab-btn" onclick="switchTab('tabFleet', this)">Filo & Özel</button>
+  </div>
+
+  <!-- ==================== SEKME 1: ŞARJ & SAĞLIK ==================== -->
+  <div id="tabCharge" class="tab-panel active">
+    <div class="card card-full">
+      <div class="health-head">
+        <div>
+          <div class="label" style="margin-bottom:2px;">Akü Sağlığı (SoH) & İç Direnç</div>
+          <strong id="sohHeadline" style="font-size:0.92rem; color:var(--muted);">Henüz ölçülmedi</strong>
+        </div>
+        <button class="btn btn-health" id="btnHealth" disabled onclick="sendCmd('HEALTH')">Sağlık Testi</button>
       </div>
-      <button class="btn btn-health" id="btnHealth" disabled onclick="sendCmd('HEALTH')">Sağlık Testi</button>
+      <div class="bar-track"><div class="bar-fill" id="sohBar"></div></div>
+      <div class="health-metrics">
+        <div class="hm-box">
+          <div class="hm-val" id="rmVal">--</div>
+          <div class="hm-lbl">R_iç (mΩ)</div>
+        </div>
+        <div class="hm-box">
+          <div class="hm-val" id="ocvVal">--</div>
+          <div class="hm-lbl">OCV (V)</div>
+        </div>
+        <div class="hm-box">
+          <div class="hm-val" id="rcVal">--</div>
+          <div class="hm-lbl">Kablo (mΩ)</div>
+        </div>
+        <div class="hm-box">
+          <div class="hm-val" id="cntVal">0</div>
+          <div class="hm-lbl">Tam Şarj</div>
+        </div>
+      </div>
+      <div class="diag-line">
+        <span>Teşhis</span>
+        <strong id="diagTxt">Normal</strong>
+      </div>
     </div>
-    <div class="bar-track"><div class="bar-fill" id="sohBar"></div></div>
-    <div class="health-metrics">
-      <div class="hm-box">
-        <div class="hm-val" id="rmVal">--</div>
-        <div class="hm-lbl">İç Direnç (mΩ)</div>
-      </div>
-      <div class="hm-box">
-        <div class="hm-val" id="ocvVal">--</div>
-        <div class="hm-lbl">Dinlenme (OCV)</div>
-      </div>
-      <div class="hm-box">
-        <div class="hm-val" id="cntVal">0</div>
-        <div class="hm-lbl">Tam Şarj (Flash)</div>
+
+    <div class="card card-full">
+      <div class="label">Akü Profili (Flash'a Kaydedilir)</div>
+      <div class="prof-grid">
+        <button class="prof-btn" id="prof0" disabled onclick="sendCmd('PROF=0')">
+          <div class="prof-title">Liftkar PT 24V</div>
+          <div class="prof-sub">2×12V 5.2Ah AGM • 1.5A</div>
+        </button>
+        <button class="prof-btn" id="prof1" disabled onclick="sendCmd('PROF=1')">
+          <div class="prof-title">Yuasa 12V 35Ah</div>
+          <div class="prof-sub">S34B20R AGM • 2.5A</div>
+        </button>
+        <button class="prof-btn" id="prof2" disabled onclick="sendCmd('PROF=2')">
+          <div class="prof-title">12V Küçük AGM</div>
+          <div class="prof-sub">5–12Ah UPS/Tek • 1.2A</div>
+        </button>
+        <button class="prof-btn" id="prof3" disabled onclick="sendCmd('PROF=3')">
+          <div class="prof-title">24V Büyük AGM</div>
+          <div class="prof-sub">12–20Ah Sandalye • 2.5A</div>
+        </button>
+        <button class="prof-btn" id="prof4" disabled onclick="sendCmd('PROF=4')">
+          <div class="prof-title">Özel 1 (P4)</div>
+          <div class="prof-sub" id="prof4Sub">LiFePO4 4S • 14.4V Kesmeli</div>
+        </button>
+        <button class="prof-btn" id="prof5" disabled onclick="sendCmd('PROF=5')">
+          <div class="prof-title">Özel 2 (P5)</div>
+          <div class="prof-sub" id="prof5Sub">Li-Ion 7S • 29.1V Kesmeli</div>
+        </button>
       </div>
     </div>
-    <div class="diag-line">
-      <span>Teşhis</span>
-      <strong id="diagTxt">Normal</strong>
+
+    <div class="card card-full">
+      <div class="row">
+        <button class="btn btn-start" id="btnStart" disabled onclick="sendCmd('START')">Şarjı Başlat</button>
+        <button class="btn btn-stop" id="btnStop" disabled onclick="sendCmd('STOP')">Durdur</button>
+      </div>
+      <div class="row" style="margin-bottom:0;">
+        <button class="btn btn-sec" id="btnModeTransit" disabled onclick="sendCmd('MODE=TRANSIT')">Transit (Akıllı)</button>
+        <button class="btn btn-sec" id="btnModeCar" disabled onclick="sendCmd('MODE=CAR')">Klasik Araç</button>
+        <button class="btn btn-sec" id="btnModeBench" disabled onclick="sendCmd('MODE=BENCH')">Ev / Masa</button>
+      </div>
+      <div class="slider-wrap">
+        <div class="slider-head">
+          <span class="label" style="margin:0;">Hedef Bulk Akımı</span>
+          <strong id="sliderLabel">1.50 A</strong>
+        </div>
+        <input type="range" id="iSlider" min="0.30" max="2.50" step="0.10" value="1.50" disabled />
+      </div>
+    </div>
+
+    <div class="card card-full">
+      <div class="label" style="display:flex; justify-content:space-between;">
+        <span>Canlı Grafik</span>
+        <span><span style="color:var(--blue);">■ Voltaj (V)</span> &nbsp; <span style="color:var(--green);">■ Akım (A)</span></span>
+      </div>
+      <canvas id="chart" width="460" height="120"></canvas>
     </div>
   </div>
 
-  <!-- AKÜ PROFİLİ SEÇİMİ -->
-  <div class="card card-full">
-    <div class="label">Akü Profili (Flash'a Kaydedilir)</div>
-    <div class="prof-grid">
-      <button class="prof-btn" id="prof0" disabled onclick="sendCmd('PROF=0')">
-        <div class="prof-title">Liftkar PT 24V</div>
-        <div class="prof-sub">2×12V 5.2Ah AGM • 1.5A</div>
-      </button>
-      <button class="prof-btn" id="prof1" disabled onclick="sendCmd('PROF=1')">
-        <div class="prof-title">Yuasa 12V 35Ah</div>
-        <div class="prof-sub">S34B20R AGM • 2.5A</div>
-      </button>
-      <button class="prof-btn" id="prof2" disabled onclick="sendCmd('PROF=2')">
-        <div class="prof-title">12V Küçük AGM</div>
-        <div class="prof-sub">5–12Ah UPS/Tek • 1.2A</div>
-      </button>
-      <button class="prof-btn" id="prof3" disabled onclick="sendCmd('PROF=3')">
-        <div class="prof-title">24V Büyük AGM</div>
-        <div class="prof-sub">12–20Ah Sandalye • 2.5A</div>
-      </button>
-    </div>
-  </div>
-
-  <!-- KONTROL PANELİ -->
-  <div class="card card-full">
-    <div class="row">
-      <button class="btn btn-start" id="btnStart" disabled onclick="sendCmd('START')">Şarjı Başlat</button>
-      <button class="btn btn-stop" id="btnStop" disabled onclick="sendCmd('STOP')">Durdur</button>
-    </div>
-    <div class="row" style="margin-bottom:0;">
-      <button class="btn btn-sec" id="btnModeCar" disabled onclick="sendCmd('MODE=CAR')">Taksi Modu (13.2V+)</button>
-      <button class="btn btn-sec" id="btnModeBench" disabled onclick="sendCmd('MODE=BENCH')">Ev / Masa (12V)</button>
-    </div>
-    <div class="slider-wrap">
-      <div class="slider-head">
-        <span class="label" style="margin:0;">Hedef Bulk Akımı</span>
-        <strong id="sliderLabel">1.50 A</strong>
+  <!-- ==================== SEKME 2: LAB PSU & UYANDIRMA ==================== -->
+  <div id="tabLab" class="tab-panel">
+    <div class="card card-full">
+      <div class="label" style="color:var(--purple);">Taşınabilir Lab Güç Kaynağı (1.0V – 29.0V / 2.5A)</div>
+      <div class="note">Emniyet gereği sadece <strong>Ev / Masa (BENCH)</strong> modunda çalışır ve cihaz açılışında her zaman kapalı başlar. Çift kademe (PB8) otomatik geçiş yapar.</div>
+      <div class="pill-row">
+        <button class="pill" onclick="setPsuPreset(3.3)">3.3V</button>
+        <button class="pill" onclick="setPsuPreset(5.0)">5.0V</button>
+        <button class="pill" onclick="setPsuPreset(9.0)">9.0V</button>
+        <button class="pill" onclick="setPsuPreset(12.0)">12V</button>
+        <button class="pill" onclick="setPsuPreset(13.8)">13.8V</button>
+        <button class="pill" onclick="setPsuPreset(24.0)">24V</button>
       </div>
-      <input type="range" id="iSlider" min="0.30" max="2.50" step="0.10" value="1.50" disabled />
+      <div class="form-grid">
+        <div class="field">
+          <label>Hedef Voltaj (1.00 - 29.00 V)</label>
+          <input type="number" id="psuV" step="0.10" min="1.00" max="29.00" value="12.00" />
+        </div>
+        <div class="field">
+          <label>Akım Limiti (0.10 - 2.50 A)</label>
+          <input type="number" id="psuI" step="0.10" min="0.10" max="2.50" value="1.00" />
+        </div>
+      </div>
+      <div class="row" style="margin-top:10px; margin-bottom:0;">
+        <button class="btn btn-purple" style="flex:1;" id="btnPsuOn" disabled onclick="startPsu()">PSU Aç / Güncelle</button>
+        <button class="btn btn-stop" style="flex:0.6;" id="btnPsuOff" disabled onclick="sendCmd('PSU=OFF')">PSU Kapat</button>
+      </div>
+    </div>
+
+    <div class="card card-full">
+      <div class="label" style="color:var(--yellow);">Derin Boş / 0V BMS Akü Uyandırma (0.20 A)</div>
+      <div class="note">10V altına düşmüş kurşun-asit aküyü 0.20A ile nazikçe canlandırıp otomatik şarja geçirir, veya uyuyan Lityum BMS'e 15sn uyandırma darbesi verir. (Sadece <strong>BENCH + IDLE</strong>).</div>
+      <div class="row" style="margin-top:9px; margin-bottom:0;">
+        <button class="btn btn-warn" style="flex:1;" id="btnWake12" disabled onclick="sendCmd('WAKE=12')">12V Uyandır</button>
+        <button class="btn btn-warn" style="flex:1;" id="btnWake24" disabled onclick="sendCmd('WAKE=24')">24V Uyandır</button>
+        <button class="btn btn-sec" style="flex:1;" id="btnWakeLi" disabled onclick="sendCmd('WAKE=LI')">Li BMS (15sn)</button>
+      </div>
+    </div>
+
+    <div class="card card-full">
+      <div class="label">Kablo Direnci Sıfırlama (R_kablo)</div>
+      <div class="note">Doğru <strong>R_iç</strong> ölçümü için çıkış kıskaçlarını birbirine değdirip <strong>Otomatik Sıfırla</strong>'ya basın veya el ile girin.</div>
+      <div class="row" style="margin-top:9px;">
+        <button class="btn btn-health" style="flex:1;" id="btnCalCable" disabled onclick="sendCmd('CALCABLE')">Otomatik Sıfırla (Uçları Birleştir)</button>
+      </div>
+      <div class="cmd-row">
+        <input type="number" id="rcabInput" min="0" max="500" placeholder="mΩ (örn: 20)" />
+        <button class="btn btn-sec" style="flex:0.5;" id="btnRcabSave" disabled onclick="saveRcab()">Kaydet</button>
+      </div>
     </div>
   </div>
 
-  <div class="card card-full">
-    <div class="label" style="display:flex; justify-content:space-between;">
-      <span>Canlı Grafik</span>
-      <span><span style="color:var(--blue);">■ Voltaj (V)</span> &nbsp; <span style="color:var(--green);">■ Akım (A)</span></span>
+  <!-- ==================== SEKME 3: FİLO & ÖZEL PROFİL ==================== -->
+  <div id="tabFleet" class="tab-panel">
+    <div class="card card-full">
+      <div class="label" style="color:var(--green);">Filo Batarya Defteri (27 Taksi Takibi)</div>
+      <div class="cmd-row" style="margin-top:6px;">
+        <input type="text" id="fleetName" placeholder="Araç / Batarya adı (örn: Taksi 14 - Liftkar)" />
+        <button class="btn btn-start" style="flex:0.55; padding:8px;" onclick="saveFleetEntry()">Kaydet</button>
+      </div>
+      <div class="row" style="margin-top:8px; margin-bottom:0;">
+        <button class="btn btn-connect" style="flex:1; font-size:0.78rem;" onclick="copyFleetReport()">WhatsApp / Metin Raporu Kopyala</button>
+        <button class="btn btn-sec" style="flex:0.45; font-size:0.78rem;" onclick="clearFleet()">Temizle</button>
+      </div>
+      <div class="fleet-list" id="fleetList"></div>
     </div>
-    <canvas id="chart" width="460" height="125"></canvas>
+
+    <div class="card card-full">
+      <div class="health-head">
+        <div class="label" style="margin:0;">Özel Profil Düzenleyici (P4 / P5)</div>
+        <button class="btn btn-sec" style="flex:0; padding:5px 9px; font-size:0.74rem;" id="btnGetCust" disabled onclick="sendCmd('GETCUST')">Cihazdan Oku</button>
+      </div>
+      <div class="form-grid">
+        <div class="field">
+          <label>Profil Yuvası</label>
+          <select id="custSlot" onchange="fillCustForm()">
+            <option value="0">P4 — Özel 1 (CUSTOM1)</option>
+            <option value="1">P5 — Özel 2 (CUSTOM2)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Akü Kimyası</label>
+          <select id="custChem">
+            <option value="0">Kurşun-Asit (AGM/Jel)</option>
+            <option value="1">Lityum (LiFePO4/Li-Ion)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Şarj Voltajı V_abs (V)</label>
+          <input type="number" id="custVabs" step="0.05" value="14.40" />
+        </div>
+        <div class="field">
+          <label>Float (V) [0 = Tam Kesme]</label>
+          <input type="number" id="custVflt" step="0.05" value="0.00" />
+        </div>
+        <div class="field">
+          <label>Bulk Akımı (0.3-2.5 A)</label>
+          <input type="number" id="custIdef" step="0.10" value="2.00" />
+        </div>
+        <div class="field">
+          <label>Kesme / Tail Akımı (A)</label>
+          <input type="number" id="custItail" step="0.05" value="0.15" />
+        </div>
+        <div class="field">
+          <label>Alt Algılama V_min (V)</label>
+          <input type="number" id="custVmin" step="0.10" value="9.00" />
+        </div>
+        <div class="field">
+          <label>Aşırı Voltaj V_ov (V)</label>
+          <input type="number" id="custVov" step="0.10" value="15.00" />
+        </div>
+      </div>
+      <button class="btn btn-connect" style="width:100%; margin-top:10px;" id="btnSaveCust" disabled onclick="saveCustomProfile()">Profili STM32 Flash'a Kaydet</button>
+    </div>
   </div>
 
+  <!-- SERVİS & TERMİNAL -->
   <details>
-    <summary>Masa Testi / Kalibrasyon & BLE Terminal</summary>
-    <div class="row" style="margin-top:10px;">
+    <summary>Servis / SPI Flash & BLE Terminal</summary>
+    <div class="row" style="margin-top:9px;">
       <button class="btn btn-sec" onclick="sendCmd('CALZERO')">0A Sıfırla</button>
-      <button class="btn btn-sec" onclick="sendCmd('PWM=50')">Test PWM %50</button>
+      <button class="btn btn-sec" onclick="sendCmd('FLASHINFO')">SPI Bilgisi</button>
+      <button class="btn btn-sec" onclick="sendCmd('LOGS')">SPI Loglar</button>
+    </div>
+    <div class="row">
+      <button class="btn btn-sec" onclick="sendCmd('PWM=50')">PWM %50</button>
+      <button class="btn btn-sec" onclick="sendCmd('RANGE=1')">Alt Kademe</button>
+      <button class="btn btn-sec" onclick="sendCmd('RANGE=0')">Üst Kademe</button>
       <button class="btn btn-sec" onclick="sendCmd('PWM=OFF')">Test Kapat</button>
     </div>
     <div class="cmd-row">
-      <input type="text" id="rawCmd" placeholder="Komut (orn: PROF=1, HEALTH, ISET=2.00)" />
+      <input type="text" id="rawCmd" placeholder="Komut (örn: INFO, PSU=5.0,0.5, MODE=TRANSIT)" />
       <button class="btn btn-connect" onclick="sendRaw()">Gönder</button>
     </div>
     <div class="log" id="logBox"></div>
@@ -269,32 +454,64 @@
       SULFATED:  ['Sülfatlaşma / Düşük Kapasite Şüphesi', '#ef4444'],
       HI_FLOAT:  ['Float Akımı Yüksek (İç Kaçak)', '#f59e0b'],
       RUNAWAY:   ['KRİTİK: Hücre Arızası / Termal Kaçak!', '#ef4444'],
-      FULL_SKIP: ['Akü Dolu (R_iç için biraz boşken test et)', '#38bdf8']
+      FULL_SKIP: ['Akü Dolu (R_iç için biraz boşken test et)', '#38bdf8'],
+      R_BRAKE:   ['Yüksek R_iç — Akım Otomatik 1.0A Kısıtlandı', '#f59e0b']
     };
+
+    const FAULT_LABELS = {
+      OVERCUR:  'Aşırı Akım (>2.85A)',
+      REVCUR:   'Ters Akım Algılandı',
+      BAT_OV:   'Akü Aşırı Voltaj',
+      VIN_LOW:  'Giriş Voltajı Düşük',
+      VIN_HIGH: 'Giriş Voltajı Yüksek (>16.5V)',
+      OVERTMP:  'Aşırı Sıcaklık Koruması',
+      NO_BAT:   'Akü Algılanmadı',
+      TIMEOUT:  'Zaman Aşımı',
+      RUNAWAY:  'Hücre Termal Kaçak!',
+      COLD_LI:  'Lityum Soğuk Kilidi (<2°C)!',
+      REG_ERR:  'Regülasyon Sapması (500ms Koruma)'
+    };
+
+    const PROF_NAMES = ['Liftkar PT 24V', 'Yuasa 12V 35Ah', '12V Küçük AGM', '24V Büyük AGM', 'Özel 1 (P4)', 'Özel 2 (P5)'];
 
     let bleDevice = null;
     let bleChar = null;
     let rxBuffer = "";
     let draggingSlider = false;
-    const histV = [];
-    const histI = [];
+    let lastTel = {};
+    let isMuted = false;
+    let custCache = [
+      { chem:1, vabs:14.40, vflt:0.00, idef:2.00, itail:0.15, vmin:9.00, vov:15.00, cap:10 },
+      { chem:1, vabs:29.10, vflt:0.00, idef:1.50, itail:0.15, vmin:18.00, vov:29.80, cap:10 }
+    ];
+    const histV = [], histI = [];
     const MAX_PTS = 90;
 
     const $ = id => document.getElementById(id);
 
+    function switchTab(id, btn) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      $(id).classList.add('active');
+      btn.classList.add('active');
+    }
+
     function addLog(txt) {
       const box = $('logBox');
       box.textContent += txt + "\n";
-      if (box.textContent.length > 4000) box.textContent = box.textContent.slice(-2500);
+      if (box.textContent.length > 5000) box.textContent = box.textContent.slice(-3000);
       box.scrollTop = box.scrollHeight;
     }
 
     function setConnected(ok) {
-      $('btnConnect').textContent = ok ? 'Bağlantıyı Kes' : 'BLE Bağlan';
+      $('btnConnect').textContent = ok ? 'Kes' : 'BLE Bağlan';
       $('btnConnect').className = ok ? 'btn btn-disconnect' : 'btn btn-connect';
       $('connInfo').textContent = ok ? `Bağlı: ${bleDevice.name || 'JDY-23'}` : 'JDY-23 BLE Bağlı Değil';
-      ['btnStart', 'btnStop', 'btnModeCar', 'btnModeBench', 'btnHealth', 'iSlider',
-       'prof0', 'prof1', 'prof2', 'prof3'].forEach(id => $(id).disabled = !ok);
+      ['btnStart', 'btnStop', 'btnModeTransit', 'btnModeCar', 'btnModeBench', 'btnHealth', 'iSlider',
+       'prof0', 'prof1', 'prof2', 'prof3', 'prof4', 'prof5', 'btnMute',
+       'btnPsuOn', 'btnPsuOff', 'btnWake12', 'btnWake24', 'btnWakeLi',
+       'btnCalCable', 'btnRcabSave', 'btnGetCust', 'btnSaveCust'
+      ].forEach(id => { if ($(id)) $(id).disabled = !ok; });
       if (!ok) {
         $('stBadge').textContent = 'BAĞLI DEĞİL';
         $('stBadge').className = 'badge';
@@ -323,7 +540,8 @@
         bleChar.addEventListener('characteristicvaluechanged', onBleData);
         setConnected(true);
         addLog("[BLE] Bağlandı!");
-        sendCmd('INFO');
+        await sendCmd('INFO');
+        setTimeout(() => sendCmd('GETCUST'), 350);
       } catch (e) {
         addLog("[HATA] " + e.message);
       }
@@ -349,6 +567,164 @@
       if (val) { sendCmd(val); $('rawCmd').value = ''; }
     }
 
+    function toggleMute() {
+      sendCmd(isMuted ? 'MUTE=0' : 'MUTE=1');
+    }
+
+    function setPsuPreset(v) {
+      $('psuV').value = v.toFixed(2);
+    }
+
+    function startPsu() {
+      const v = parseFloat($('psuV').value);
+      const a = parseFloat($('psuI').value);
+      if (isNaN(v) || isNaN(a)) return;
+      sendCmd(`PSU=${v.toFixed(2)},${a.toFixed(2)}`);
+    }
+
+    function saveRcab() {
+      const val = parseInt($('rcabInput').value, 10);
+      if (!isNaN(val) && val >= 0 && val <= 500) {
+        sendCmd('RCAB=' + val);
+      }
+    }
+
+    function fillCustForm() {
+      const s = parseInt($('custSlot').value, 10);
+      const c = custCache[s];
+      $('custChem').value  = String(c.chem);
+      $('custVabs').value  = c.vabs.toFixed(2);
+      $('custVflt').value  = c.vflt.toFixed(2);
+      $('custIdef').value  = c.idef.toFixed(2);
+      $('custItail').value = c.itail.toFixed(2);
+      $('custVmin').value  = c.vmin.toFixed(2);
+      $('custVov').value   = c.vov.toFixed(2);
+    }
+
+    function updateCustomLabels() {
+      [0, 1].forEach(i => {
+        const c = custCache[i];
+        const chem = c.chem === 1 ? 'Lityum' : 'AGM';
+        const flt = c.vflt < 0.5 ? 'Kesmeli' : `${c.vflt.toFixed(1)}V Flt`;
+        $('prof' + (4 + i) + 'Sub').textContent = `${chem} • ${c.vabs.toFixed(1)}V ${flt}`;
+      });
+    }
+
+    function parseCustResp(line) {
+      const parts = line.split('|');
+      parts.forEach((part, idx) => {
+        const colon = part.indexOf(':');
+        if (colon < 0 || idx > 1) return;
+        const vals = part.slice(colon + 1).split(',').map(Number);
+        if (vals.length >= 8) {
+          custCache[idx] = {
+            chem: vals[0],
+            vabs: vals[1] / 1000,
+            vflt: vals[2] / 1000,
+            idef: vals[3] / 1000,
+            itail: vals[4] / 1000,
+            vmin: vals[5] / 1000,
+            vov: vals[6] / 1000,
+            cap: vals[7]
+          };
+        }
+      });
+      fillCustForm();
+      updateCustomLabels();
+    }
+
+    function saveCustomProfile() {
+      const slot = parseInt($('custSlot').value, 10);
+      const chem = parseInt($('custChem').value, 10);
+      const vabs = parseFloat($('custVabs').value);
+      const vflt = parseFloat($('custVflt').value);
+      const idef = parseFloat($('custIdef').value);
+      const itail = parseFloat($('custItail').value);
+      const vmin = parseFloat($('custVmin').value);
+      const vov  = parseFloat($('custVov').value);
+      const cmd = `CUST=${slot},${chem},${vabs.toFixed(2)},${vflt.toFixed(2)},${idef.toFixed(2)},${itail.toFixed(2)},${vmin.toFixed(2)},${vov.toFixed(2)},10`;
+      sendCmd(cmd);
+      setTimeout(() => sendCmd('GETCUST'), 350);
+    }
+
+    /* --- Filo Batarya Defteri (localStorage) --- */
+    function loadFleet() {
+      try { return JSON.parse(localStorage.getItem('liftkar_fleet_v3') || '[]'); }
+      catch { return []; }
+    }
+    function renderFleet() {
+      const list = loadFleet();
+      const box = $('fleetList');
+      if (list.length === 0) {
+        box.innerHTML = '<div class="note">Henüz kayıt yok. Bir aküyü test edip araç adını yazarak kaydedin.</div>';
+        return;
+      }
+      box.innerHTML = list.map((it, idx) => {
+        const col = it.soh >= 75 ? '#22c55e' : (it.soh >= 45 ? '#f59e0b' : '#ef4444');
+        return `<div class="fleet-item">
+          <div>
+            <strong>${it.name}</strong> <span style="color:var(--muted);">(${it.date})</span><br/>
+            <span style="color:var(--muted);">${it.prof} • OCV:${it.ocv}V • ${it.ntc}°C</span>
+          </div>
+          <div style="text-align:right;">
+            <strong style="color:${col};">%${it.soh} (${it.rm} mΩ)</strong><br/>
+            <button style="background:none;border:none;color:#64748b;font-size:0.72rem;cursor:pointer;" onclick="delFleet(${idx})">Sil</button>
+          </div>
+        </div>`;
+      }).join('');
+    }
+    function saveFleetEntry() {
+      const name = $('fleetName').value.trim() || ('Taksi #' + (loadFleet().length + 1));
+      const soh = parseInt(lastTel.SOH ?? -1, 10);
+      const rm  = parseInt(lastTel.RM || 0, 10);
+      if (soh < 0 || rm <= 0) {
+        alert('Önce bir aküde Sağlık Testi (R_iç) yapın!');
+        return;
+      }
+      const d = new Date();
+      const dateStr = d.toISOString().slice(0, 10);
+      const list = loadFleet();
+      list.unshift({
+        name, date: dateStr,
+        prof: PROF_NAMES[parseInt(lastTel.P || 0, 10)] || 'P0',
+        soh, rm,
+        ocv: parseFloat(lastTel.OCV || lastTel.VB || 0).toFixed(2),
+        ntc: lastTel.NTC || '25'
+      });
+      localStorage.setItem('liftkar_fleet_v3', JSON.stringify(list.slice(0, 60)));
+      $('fleetName').value = '';
+      renderFleet();
+    }
+    function delFleet(idx) {
+      const list = loadFleet();
+      list.splice(idx, 1);
+      localStorage.setItem('liftkar_fleet_v3', JSON.stringify(list));
+      renderFleet();
+    }
+    function clearFleet() {
+      if (confirm('Tüm filo batarya kayıtları silinsin mi?')) {
+        localStorage.removeItem('liftkar_fleet_v3');
+        renderFleet();
+      }
+    }
+    async function copyFleetReport() {
+      const list = loadFleet();
+      if (list.length === 0) { alert('Kayıt yok'); return; }
+      const lines = ['Liftkar Filo Batarya Raporu:'];
+      list.forEach(it => {
+        const dur = it.soh >= 75 ? 'SAGLAM' : (it.soh >= 45 ? 'ORTA' : 'DEGISTIR');
+        lines.push(`• ${it.name} [${it.date}]: %${it.soh} (${dur}) | R=${it.rm}mOhm | OCV=${it.ocv}V | ${it.prof}`);
+      });
+      const text = lines.join('\n');
+      try {
+        await navigator.clipboard.writeText(text);
+        alert('Rapor panoya kopyalandı! WhatsApp veya SMS içine yapıştırabilirsiniz.');
+      } catch {
+        prompt('Kopyalamak için seçin:', text);
+      }
+    }
+    renderFleet();
+
     $('iSlider').addEventListener('pointerdown', () => { draggingSlider = true; });
     $('iSlider').addEventListener('input', e => {
       $('sliderLabel').textContent = parseFloat(e.target.value).toFixed(2) + " A";
@@ -367,6 +743,9 @@
         rxBuffer = rxBuffer.slice(idx + 1);
         if (line.startsWith('T:')) {
           parseTelemetry(line.slice(2));
+        } else if (line.startsWith('CUST0:')) {
+          parseCustResp(line);
+          addLog("< " + line);
         } else if (line.length > 0) {
           addLog("< " + line);
         }
@@ -388,24 +767,49 @@
         const [k, v] = kv.split('=');
         if (k && v !== undefined) map[k] = v;
       });
+      lastTel = map;
 
-      const vb = parseFloat(map.VB || 0);
-      const ib = parseFloat(map.IB || 0);
+      const vb  = parseFloat(map.VB || 0);
+      const ib  = parseFloat(map.IB || 0);
       const vin = parseFloat(map.VIN || 0);
-      const it = parseFloat(map.IT || 1.5);
+      const it  = parseFloat(map.IT || 1.5);
+      const vt  = parseFloat(map.VT || 0);
 
       $('vBat').textContent = vb.toFixed(2);
       $('iBat').textContent = ib.toFixed(2);
-      $('vIn').textContent = vin.toFixed(2);
-      $('ahVal').textContent = parseFloat(map.AH || 0).toFixed(2);
+      $('vIn').textContent  = vin.toFixed(2);
+      $('ahVal').textContent = parseFloat(map.AH || 0).toFixed(2) + " Ah";
       $('tmpC').textContent = (map.TMP || '--') + " °C";
       $('pwmVal').textContent = (map.PWM || '--') + "%";
       $('iTgt').textContent = it.toFixed(2) + " A";
+      $('vTgt').textContent = vt > 0.1 ? vt.toFixed(2) + "V" : "--";
       $('pwrW').textContent = (vb * Math.max(0, ib)).toFixed(1) + " W";
       $('elSec').textContent = fmtTime(map.SEC);
 
-      if (!draggingSlider) {
-        $('iSlider').value = it.toFixed(2);
+      if (map.NTC && map.NTC !== 'NA') {
+        const nc = parseFloat(map.NTC);
+        $('ntcC').textContent = nc.toFixed(1);
+        $('ntcValWrap').style.color = nc < 2.0 ? '#38bdf8' : (nc > 45.0 ? '#ef4444' : '#f1f5f9');
+      } else {
+        $('ntcC').textContent = 'Yok';
+        $('ntcValWrap').style.color = 'var(--muted)';
+      }
+
+      isMuted = (map.MT === '1');
+      $('btnMute').textContent = isMuted ? '🔇' : '🔊';
+
+      if (map.RNG !== undefined) {
+        $('rngBadge').style.display = 'inline-block';
+        $('rngBadge').textContent = map.RNG === '1' ? 'ALT KADEME' : 'ÜST KADEME';
+      }
+      const sf = parseInt(map.SF || 0, 10);
+      if (sf > 0) {
+        $('sfBadge').style.display = 'inline-block';
+        $('sfBadge').textContent = `SPI ${sf}MB`;
+      }
+
+      if (!draggingSlider && map.ST !== 'PSU') {
+        $('iSlider').value = Math.max(0.30, Math.min(2.50, it)).toFixed(2);
         $('sliderLabel').textContent = it.toFixed(2) + " A";
       }
 
@@ -415,27 +819,27 @@
       $('batBadge').textContent = map.BAT || 'NONE';
       $('modBadge').textContent = map.MOD || '--';
 
+      $('btnModeTransit').classList.toggle('active', map.MOD === 'TRANSIT');
       $('btnModeCar').classList.toggle('active', map.MOD === 'CAR');
       $('btnModeBench').classList.toggle('active', map.MOD === 'BENCH');
 
-      // Profil butonlari
       const pid = parseInt(map.P, 10);
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 6; i++) {
         $('prof' + i).classList.toggle('active', pid === i);
       }
 
-      // SoC cubugu
       const soc = parseInt(map.SOC || 0, 10);
-      $('socTxt').textContent = (map.BAT && map.BAT !== 'NONE') ? (soc + "%") : "--%";
-      $('socBar').style.width = (map.BAT && map.BAT !== 'NONE') ? (soc + "%") : "0%";
+      const hasBat = (map.BAT && map.BAT !== 'NONE');
+      $('socTxt').textContent = hasBat ? (soc + "%") : "--%";
+      $('socBar').style.width = hasBat ? (soc + "%") : "0%";
       $('socBar').style.background = soc >= 80 ? '#22c55e' : (soc >= 35 ? '#38bdf8' : '#f59e0b');
 
-      // Akü Sağlığı (SoH)
       const soh = parseInt(map.SOH ?? -1, 10);
       const rm  = parseInt(map.RM || 0, 10);
       const ocv = parseFloat(map.OCV || 0);
       $('rmVal').textContent  = rm > 0 ? rm : '--';
-      $('ocvVal').textContent = ocv > 1 ? ocv.toFixed(2) + 'V' : '--';
+      $('ocvVal').textContent = ocv > 1 ? ocv.toFixed(2) : '--';
+      $('rcVal').textContent  = map.RC ?? '--';
       $('cntVal').textContent = map.CNT || '0';
 
       if (soh >= 0) {
@@ -460,7 +864,7 @@
       const err = map.ERR || 'NONE';
       if (err !== 'NONE') {
         $('errBanner').style.display = 'flex';
-        $('errText').textContent = err;
+        $('errText').textContent = FAULT_LABELS[err] || err;
       } else {
         $('errBanner').style.display = 'none';
       }

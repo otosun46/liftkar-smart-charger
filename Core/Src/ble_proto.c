@@ -1,11 +1,12 @@
 #include "ble_proto.h"
 #include "ltc3780_ctrl.h"
+#include "spi_flash.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
 
-#define BLE_RX_LINE_MAX     64U
-#define BLE_TX_BUF_MAX      224U
+#define BLE_RX_LINE_MAX     96U
+#define BLE_TX_BUF_MAX      300U
 
 static UART_HandleTypeDef *s_huart = NULL;
 static uint8_t s_rx_byte = 0;
@@ -80,6 +81,7 @@ static float parse_simple_float(const char *s)
     bool neg = false;
     bool in_frac = false;
 
+    while (*s == ' ') s++;
     if (*s == '-') {
         neg = true;
         s++;
@@ -93,7 +95,7 @@ static float parse_simple_float(const char *s)
                 result += (float)d * frac;
                 frac *= 0.1f;
             }
-        } else if (*s == '.' || *s == ',') {
+        } else if (*s == '.') {
             in_frac = true;
         } else {
             break;
@@ -101,6 +103,67 @@ static float parse_simple_float(const char *s)
         s++;
     }
     return neg ? -result : result;
+}
+
+/* CUST=slot,chem,vabs,vflt,idef,itail,vmin,vov,cap */
+static void handle_cust_cmd(const char *args)
+{
+    char buf[80];
+    strncpy(buf, args, sizeof(buf) - 1U);
+    buf[sizeof(buf) - 1U] = '\0';
+
+    char *toks[9] = {0};
+    int n = 0;
+    char *p = buf;
+    while (n < 9 && p != NULL) {
+        toks[n++] = p;
+        char *comma = strchr(p, ',');
+        if (comma != NULL) {
+            *comma = '\0';
+            p = comma + 1;
+        } else {
+            p = NULL;
+        }
+    }
+
+    if (n < 8) {
+        BleProto_SendText("ERR:CUST_FMT\n");
+        return;
+    }
+
+    int slot = atoi(toks[0]);
+    int chem = atoi(toks[1]);
+    float vabs  = parse_simple_float(toks[2]);
+    float vflt  = parse_simple_float(toks[3]);
+    float idef  = parse_simple_float(toks[4]);
+    float itail = parse_simple_float(toks[5]);
+    float vmin  = parse_simple_float(toks[6]);
+    float vov   = parse_simple_float(toks[7]);
+    int cap     = (n >= 9) ? atoi(toks[8]) : 10;
+
+    if (slot < 0 || slot > 1) {
+        BleProto_SendText("ERR:CUST_SLOT\n");
+        return;
+    }
+
+    CustomProfileData_t d;
+    memset(&d, 0, sizeof(d));
+    d.valid        = 1U;
+    d.chemistry    = (chem == 1) ? 1U : 0U;
+    d.nominal_v    = (vabs >= 19.0f) ? 24U : 12U;
+    d.capacity_ah  = (cap >= 1 && cap <= 200) ? (uint8_t)cap : 10U;
+    d.v_abs_mv     = (uint16_t)(vabs * 1000.0f + 0.5f);
+    d.v_float_mv   = (vflt >= 0.5f) ? (uint16_t)(vflt * 1000.0f + 0.5f) : 0U;
+    d.i_default_ma = (uint16_t)(idef * 1000.0f + 0.5f);
+    d.i_tail_ma    = (uint16_t)(itail * 1000.0f + 0.5f);
+    d.v_min_det_mv = (uint16_t)(vmin * 1000.0f + 0.5f);
+    d.v_ov_mv      = (uint16_t)(vov * 1000.0f + 0.5f);
+
+    if (ChargerFsm_CmdSetCustomProfile((uint8_t)slot, &d)) {
+        BleProto_SendText("OK:CUST(SAVED)\n");
+    } else {
+        BleProto_SendText("ERR:CUST_STOP_OR_VAL\n");
+    }
 }
 
 static void handle_command(const char *cmd)
@@ -119,25 +182,81 @@ static void handle_command(const char *cmd)
         BleProto_SendText("OK:HEALTH\n");
     } else if (strcmp(cmd, "MODE=CAR") == 0) {
         ChargerFsm_CmdSetMode(CHG_MODE_CAR);
-        BleProto_SendText("OK:MODE=CAR(SAVED)\n");
+        BleProto_SendText("OK:MODE=CAR\n");
+    } else if (strcmp(cmd, "MODE=TRANSIT") == 0) {
+        ChargerFsm_CmdSetMode(CHG_MODE_TRANSIT);
+        BleProto_SendText("OK:MODE=TRANSIT\n");
     } else if (strcmp(cmd, "MODE=BENCH") == 0) {
         ChargerFsm_CmdSetMode(CHG_MODE_BENCH);
-        BleProto_SendText("OK:MODE=BENCH(SAVED)\n");
+        BleProto_SendText("OK:MODE=BENCH\n");
     } else if (strncmp(cmd, "PROF=", 5) == 0) {
         int pid = atoi(cmd + 5);
         if (pid >= 0 && pid < (int)PROFILE_COUNT &&
             ChargerFsm_CmdSetProfile((BatteryProfileId_t)pid)) {
-            BleProto_SendText("OK:PROF(SAVED)\n");
+            BleProto_SendText("OK:PROF\n");
         } else {
             BleProto_SendText("ERR:PROF(STOP_FIRST)\n");
         }
+    } else if (strncmp(cmd, "CUST=", 5) == 0) {
+        handle_cust_cmd(cmd + 5);
+    } else if (strcmp(cmd, "GETCUST") == 0) {
+        const CustomProfileData_t *c0 = ChargerFsm_GetCustomProfile(0U);
+        const CustomProfileData_t *c1 = ChargerFsm_GetCustomProfile(1U);
+        char msg[160];
+        snprintf(msg, sizeof(msg),
+                 "CUST0:%u,%u,%u,%u,%u,%u,%u,%u|CUST1:%u,%u,%u,%u,%u,%u,%u,%u\n",
+                 c0->chemistry, c0->v_abs_mv, c0->v_float_mv, c0->i_default_ma,
+                 c0->i_tail_ma, c0->v_min_det_mv, c0->v_ov_mv, c0->capacity_ah,
+                 c1->chemistry, c1->v_abs_mv, c1->v_float_mv, c1->i_default_ma,
+                 c1->i_tail_ma, c1->v_min_det_mv, c1->v_ov_mv, c1->capacity_ah);
+        BleProto_SendText(msg);
     } else if (strncmp(cmd, "ISET=", 5) == 0) {
         float amps = parse_simple_float(cmd + 5);
         if (ChargerFsm_CmdSetCurrent(amps)) {
-            BleProto_SendText("OK:ISET(SAVED)\n");
+            BleProto_SendText("OK:ISET\n");
         } else {
             BleProto_SendText("ERR:RANGE(0.3-2.5)\n");
         }
+    } else if (strcmp(cmd, "PSU=OFF") == 0) {
+        ChargerFsm_CmdStopPsu();
+        BleProto_SendText("OK:PSU=OFF\n");
+    } else if (strncmp(cmd, "PSU=", 4) == 0) {
+        const char *comma = strchr(cmd + 4, ',');
+        float v = parse_simple_float(cmd + 4);
+        float a = (comma != NULL) ? parse_simple_float(comma + 1) : 1.00f;
+        if (ChargerFsm_CmdStartPsu(v, a)) {
+            BleProto_SendText("OK:PSU\n");
+        } else {
+            BleProto_SendText("ERR:PSU(BENCH_ONLY_1-29V)\n");
+        }
+    } else if (strcmp(cmd, "WAKE=12") == 0) {
+        if (ChargerFsm_CmdStartWakeup(WAKE_TARGET_12V)) BleProto_SendText("OK:WAKE12\n");
+        else BleProto_SendText("ERR:WAKE(BENCH_IDLE)\n");
+    } else if (strcmp(cmd, "WAKE=24") == 0) {
+        if (ChargerFsm_CmdStartWakeup(WAKE_TARGET_24V)) BleProto_SendText("OK:WAKE24\n");
+        else BleProto_SendText("ERR:WAKE(BENCH_IDLE)\n");
+    } else if (strcmp(cmd, "WAKE=LI") == 0) {
+        if (ChargerFsm_CmdStartWakeup(WAKE_TARGET_LI)) BleProto_SendText("OK:WAKELI\n");
+        else BleProto_SendText("ERR:WAKE(BENCH_IDLE)\n");
+    } else if (strcmp(cmd, "CALCABLE") == 0) {
+        if (ChargerFsm_CmdCalCable()) {
+            BleProto_SendText("OK:CALCABLE_START\n");
+        } else {
+            BleProto_SendText("ERR:BENCH_IDLE_SHORT\n");
+        }
+    } else if (strncmp(cmd, "RCAB=", 5) == 0) {
+        int rm = atoi(cmd + 5);
+        if (rm >= 0 && rm <= 500 && ChargerFsm_CmdSetCableMohm((uint16_t)rm)) {
+            BleProto_SendText("OK:RCAB\n");
+        } else {
+            BleProto_SendText("ERR:RCAB(0-500)\n");
+        }
+    } else if (strcmp(cmd, "MUTE=1") == 0) {
+        ChargerFsm_CmdSetMute(true);
+        BleProto_SendText("OK:MUTE=1\n");
+    } else if (strcmp(cmd, "MUTE=0") == 0) {
+        ChargerFsm_CmdSetMute(false);
+        BleProto_SendText("OK:MUTE=0\n");
     } else if (strcmp(cmd, "CALZERO") == 0) {
         if (!LtcCtrl_IsEnabled()) {
             AdcSense_CalibrateZero();
@@ -155,10 +274,55 @@ static void handle_command(const char *cmd)
         } else {
             BleProto_SendText("ERR:PWM\n");
         }
+    } else if (strcmp(cmd, "RANGE=0") == 0) {
+        if (ChargerFsm_CmdManualRange(false)) BleProto_SendText("OK:RANGE=HIGH\n");
+        else BleProto_SendText("ERR:MAN_PWM_ONLY\n");
+    } else if (strcmp(cmd, "RANGE=1") == 0) {
+        if (ChargerFsm_CmdManualRange(true)) BleProto_SendText("OK:RANGE=LOW\n");
+        else BleProto_SendText("ERR:MAN_PWM_ONLY\n");
+    } else if (strcmp(cmd, "FLASHINFO") == 0) {
+        const SpiFlashInfo_t *fi = SpiFlash_GetInfo();
+        char msg[120];
+        if (fi->present) {
+            snprintf(msg, sizeof(msg), "SPIF:OK,ID=%02X%02X%02X,MB=%u,LOGS=%lu\n",
+                     fi->mfr_id, fi->mem_type, fi->cap_id,
+                     (unsigned int)fi->size_mb, (unsigned long)fi->log_count);
+        } else {
+            snprintf(msg, sizeof(msg), "SPIF:NONE\n");
+        }
+        BleProto_SendText(msg);
+    } else if (strcmp(cmd, "LOGS") == 0) {
+        const SpiFlashInfo_t *fi = SpiFlash_GetInfo();
+        if (!fi->present || fi->log_count == 0U) {
+            BleProto_SendText("LOGS:EMPTY\n");
+        } else {
+            char msg[260];
+            int pos = snprintf(msg, sizeof(msg), "LOGS:");
+            uint32_t show = (fi->log_count < 4U) ? fi->log_count : 4U;
+            for (uint32_t i = 0; i < show && pos < 210; i++) {
+                SpiLogRecord_t r;
+                if (SpiFlash_ReadLog(i, &r)) {
+                    pos += snprintf(msg + pos, sizeof(msg) - (size_t)pos,
+                                    "[#%lu P%u R=%u SOH=%u OCV=%u mAh=%u]%s",
+                                    (unsigned long)r.seq, (unsigned int)r.profile_id,
+                                    (unsigned int)r.r_int_mohm, (unsigned int)r.soh_pct,
+                                    (unsigned int)r.v_ocv_mv, (unsigned int)r.charged_mah,
+                                    (i + 1U < show) ? " " : "");
+                }
+            }
+            snprintf(msg + pos, sizeof(msg) - (size_t)pos, "\n");
+            BleProto_SendText(msg);
+        }
     } else if (strcmp(cmd, "PING") == 0) {
         BleProto_SendText("PONG\n");
     } else if (strcmp(cmd, "INFO") == 0) {
-        BleProto_SendText("INFO:LIFTKAR_SMART_CHG_V2 FLASH+SOH P0:LIFTKAR24 P1:YUASA12_35 P2:AGM12_S P3:AGM24_L\n");
+        const SpiFlashInfo_t *fi = SpiFlash_GetInfo();
+        char msg[180];
+        snprintf(msg, sizeof(msg),
+                 "INFO:LIFTKAR_SMART_CHG_V3 DUAL_RNG+NTC+TRANSIT+PSU+CUST SPIF=%uMB(%lu)\n",
+                 fi->present ? (unsigned int)fi->size_mb : 0U,
+                 fi->present ? (unsigned long)fi->log_count : 0UL);
+        BleProto_SendText(msg);
     } else if (cmd[0] != '\0') {
         BleProto_SendText("ERR:UNKNOWN_CMD\n");
     }
@@ -191,33 +355,50 @@ void BleProto_SendTelemetry(const AdcMeasurements_t *m, const ChargerStatus_t *s
     if (s_huart == NULL || s_tx_busy) {
         return;
     }
-    char s_vin, s_vb, s_ib, s_ah, s_tmp, s_pwm, s_it, s_ocv;
+    char s_vin, s_vb, s_ib, s_ah, s_tmp, s_ntc, s_pwm, s_it, s_vt, s_ocv;
     int  w_vin, f_vin, w_vb, f_vb, w_ib, f_ib, w_ah, f_ah;
-    int  w_tmp, f_tmp, w_pwm, f_pwm, w_it, f_it, w_ocv, f_ocv;
+    int  w_tmp, f_tmp, w_ntc, f_ntc, w_pwm, f_pwm, w_it, f_it, w_vt, f_vt, w_ocv, f_ocv;
+
+    /* PSU / MAN_PWM modunda cikis soket voltajini, sarjda kablo-telafili aku voltajini goster */
+    float vb_disp = (st->state == CHG_STATE_PSU || st->state == CHG_STATE_MANUAL_PWM ||
+                     st->state == CHG_STATE_CAL_CABLE) ? m->v_bat_raw : m->v_bat;
 
     split_fixed2(m->v_in,  &s_vin, &w_vin, &f_vin);
-    split_fixed2(m->v_bat, &s_vb,  &w_vb,  &f_vb);
+    split_fixed2(vb_disp,  &s_vb,  &w_vb,  &f_vb);
     split_fixed2(m->i_bat, &s_ib,  &w_ib,  &f_ib);
     split_fixed2(st->charged_ah, &s_ah, &w_ah, &f_ah);
     split_fixed1(m->temp_c, &s_tmp, &w_tmp, &f_tmp);
+    split_fixed1(m->ntc_temp_c, &s_ntc, &w_ntc, &f_ntc);
     split_fixed1(LtcCtrl_GetPwmPercent(), &s_pwm, &w_pwm, &f_pwm);
-    split_fixed2(st->i_target_user, &s_it, &w_it, &f_it);
+    split_fixed2((st->state == CHG_STATE_PSU) ? st->i_target_active : st->i_target_user, &s_it, &w_it, &f_it);
+    split_fixed2(st->v_target_active, &s_vt, &w_vt, &f_vt);
     split_fixed2(st->v_ocv, &s_ocv, &w_ocv, &f_ocv);
 
+    char ntc_str[10];
+    if (m->ntc_ok) {
+        snprintf(ntc_str, sizeof(ntc_str), "%s%d.%01d", (s_ntc ? "-" : ""), w_ntc, f_ntc);
+    } else {
+        strcpy(ntc_str, "NA");
+    }
+
     int soh_out = (st->soh_pct <= 100U) ? (int)st->soh_pct : -1;
+    const SpiFlashInfo_t *fi = SpiFlash_GetInfo();
 
     int len = snprintf(
         s_tx_buf, sizeof(s_tx_buf),
-        "T:VIN=%s%d.%02d,VB=%s%d.%02d,IB=%s%d.%02d,AH=%d.%02d,TMP=%s%d.%01d,"
-        "PWM=%d.%01d,IT=%d.%02d,SEC=%lu,ST=%s,BAT=%s,MOD=%s,ERR=%s,"
-        "P=%d,SOH=%d,SOC=%u,RM=%u,OCV=%s%d.%02d,DG=%s,CNT=%u\n",
+        "T:VIN=%s%d.%02d,VB=%s%d.%02d,IB=%s%d.%02d,AH=%d.%02d,TMP=%s%d.%01d,NTC=%s,"
+        "PWM=%d.%01d,RNG=%u,IT=%d.%02d,VT=%d.%02d,SEC=%lu,ST=%s,BAT=%s,MOD=%s,ERR=%s,"
+        "P=%d,SOH=%d,SOC=%u,RM=%u,OCV=%s%d.%02d,DG=%s,CNT=%u,RC=%u,MT=%u,SF=%u\n",
         (s_vin ? "-" : ""), w_vin, f_vin,
         (s_vb  ? "-" : ""), w_vb,  f_vb,
         (s_ib  ? "-" : ""), w_ib,  f_ib,
         w_ah, f_ah,
         (s_tmp ? "-" : ""), w_tmp, f_tmp,
+        ntc_str,
         w_pwm, f_pwm,
+        LtcCtrl_IsRangeLow() ? 1U : 0U,
         w_it, f_it,
+        w_vt, f_vt,
         (unsigned long)st->session_sec,
         ChargerFsm_StateStr(st->state),
         ChargerFsm_BatStr(st->bat_type),
@@ -229,7 +410,10 @@ void BleProto_SendTelemetry(const AdcMeasurements_t *m, const ChargerStatus_t *s
         (unsigned int)st->r_int_mohm,
         (s_ocv ? "-" : ""), w_ocv, f_ocv,
         ChargerFsm_DiagStr(st->diag),
-        (unsigned int)st->session_count
+        (unsigned int)st->session_count,
+        (unsigned int)st->r_cable_mohm,
+        st->buzzer_mute ? 1U : 0U,
+        fi->present ? (unsigned int)fi->size_mb : 0U
     );
 
     if (len > 0) {

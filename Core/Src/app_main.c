@@ -2,12 +2,14 @@
 #include "charger_config.h"
 #include "adc_sense.h"
 #include "ltc3780_ctrl.h"
+#include "spi_flash.h"
 #include "charger_fsm.h"
 #include "ble_proto.h"
 #include "led_ui.h"
 
 /* STM32CubeIDE main.c icinde olusturulan handle'lar */
 extern ADC_HandleTypeDef  hadc1;
+extern SPI_HandleTypeDef  hspi1;
 extern TIM_HandleTypeDef  htim3;
 extern UART_HandleTypeDef huart1;
 #if USE_IWDG
@@ -22,19 +24,23 @@ void App_Init(void)
     /* Debug sirasinda breakpoint'te IWDG reset atmasin */
     __HAL_DBGMCU_FREEZE_IWDG();
 
-    /* 1. Once LTC3780 kesinlikle KAPALI ve PWM %100 (8.4V) baslar */
-    LtcCtrl_Init(&htim3, TIM_CHANNEL_1);
+    /* 1. Once LTC3780 kesinlikle KAPALI, PB8 LOW ve PB5 PWM %100 (8.4V) baslar */
+    LtcCtrl_Init(&htim3, CHG_PWM_TIM_CHANNEL);
     LedUi_Init();
 
-    /* 2. Besleme ve INA240 stabilizasyonu icin kisa bekleme + 0A kalibrasyonu */
+    /* 2. Besleme ve INA240 stabilizasyonu + 0A kalibrasyonu */
     HAL_Delay(120U);
     AdcSense_Init(&hadc1);
     AdcSense_CalibrateZero();
 
-    /* 3. Durum makinesi ve JDY-23 BLE baslat */
+    /* 3. Harici SPI1 Flash (W25Qxx) algila */
+    SpiFlash_Init(&hspi1);
+
+    /* 4. Durum makinesi (dahili Sector 7 ayarlari + ozel profiller) ve BLE baslat */
     ChargerFsm_Init();
     BleProto_Init(&huart1);
-    BleProto_SendText("BOOT:LIFTKAR_SMART_CHG_V2\n");
+    BleProto_SendText("BOOT:LIFTKAR_SMART_CHG_V3\n");
+    LedUi_Beep(BUZZ_BOOT);
 
     uint32_t now = HAL_GetTick();
     s_last_ctrl_ms = now;
@@ -45,7 +51,7 @@ void App_Loop(void)
 {
     uint32_t now = HAL_GetTick();
 
-    /* Watchdog besle (yazilim takilirsa ~1 sn icinde reset + PB0 LOW) */
+    /* Watchdog besle (~1 sn icinde donma olursa reset + PB0 LOW) */
 #if USE_IWDG
     HAL_IWDG_Refresh(&hiwdg);
 #endif
@@ -53,7 +59,7 @@ void App_Loop(void)
     /* Gelen BLE komutlarini aninda isle */
     BleProto_PollCommands();
 
-    /* 50 Hz (20 ms) Olcum + CC/CV Kontrol + LED/Buton dongusu */
+    /* 50 Hz (20 ms) Olcum + CC/CV Kontrol + LED/Buzzer/Buton dongusu */
     if ((now - s_last_ctrl_ms) >= CONTROL_LOOP_PERIOD_MS) {
         uint32_t dt = now - s_last_ctrl_ms;
         s_last_ctrl_ms = now;

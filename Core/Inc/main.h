@@ -63,14 +63,24 @@ void Error_Handler(void);
 #define LED_SYS_GPIO_Port GPIOC
 #define BTN_KEY_Pin GPIO_PIN_0
 #define BTN_KEY_GPIO_Port GPIOA
+#define FLASH_CS_Pin GPIO_PIN_4
+#define FLASH_CS_GPIO_Port GPIOA
 #define LTC_EN_Pin GPIO_PIN_0
 #define LTC_EN_GPIO_Port GPIOB
+#define NTC_Pin GPIO_PIN_1
+#define NTC_GPIO_Port GPIOB
 #define LED_RED_Pin GPIO_PIN_12
 #define LED_RED_GPIO_Port GPIOB
 #define LED_YEL_Pin GPIO_PIN_13
 #define LED_YEL_GPIO_Port GPIOB
 #define LED_GRN_Pin GPIO_PIN_14
 #define LED_GRN_GPIO_Port GPIOB
+#define BUZZER_Pin GPIO_PIN_15
+#define BUZZER_GPIO_Port GPIOB
+#define IGN_IN_Pin GPIO_PIN_8
+#define IGN_IN_GPIO_Port GPIOA
+#define RANGE_LOW_Pin GPIO_PIN_8
+#define RANGE_LOW_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
 
