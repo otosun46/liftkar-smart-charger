@@ -845,9 +845,10 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
 
     case CHG_STATE_HEALTH_TEST: {
         float i_low  = 0.35f;
+        float i_cap  = (p->capacity_ah >= 15.0f) ? 2.20f : 1.50f;
         float i_high = eff_i;
         if (i_high < 1.20f) i_high = 1.20f;
-        if (i_high > 1.50f) i_high = 1.50f;
+        if (i_high > i_cap) i_high = i_cap;
         if (s_st.thermal_derated && i_high > 1.00f) i_high = 1.00f;
 
         if (s_st.state_ms < 1200U) {
@@ -883,8 +884,8 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
                     s_st.r_int_mohm = (uint16_t)(r_mohm + 0.5f);
                     s_st.soh_pct    = calc_soh_from_r(r_mohm, p);
 
-                    /* Kucuk / cok yasli aku koruma freni (Katman 2C) */
-                    float r_brake_th = (p->nominal_v == 24U) ? 500.0f : 350.0f;
+                    /* Kucuk / cok yasli aku koruma freni (Katman 2C, saf Kelvin esigi) */
+                    float r_brake_th = (p->nominal_v == 24U) ? 380.0f : 220.0f;
                     if (r_mohm > r_brake_th && s_st.i_target_user > 1.20f) {
                         s_st.r_derated = true;
                         s_st.diag = DIAG_R_DERATED;
