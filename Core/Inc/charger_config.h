@@ -87,12 +87,22 @@
 #define CAR_STOP_DELAY_MS           20000U
 
 /* 2025 Ford Transit Akilli Alternator Modu */
-#define TRANSIT_VIN_START_V         13.40f
-#define TRANSIT_VIN_PULSE_V         13.10f       /* Frenleme/sarj darbesi gorulme esigi */
+#define TRANSIT_VIN_FAST_START_V    13.20f       /* Frenleme/alternator darbesi hizli baslatma */
+#define TRANSIT_FAST_START_MS       3000U        /* 3 sn >13.2V gorulunce hemen basla */
+#define TRANSIT_VIN_STEADY_START_V  12.30f       /* Priz canli kalirsa (Transit BMS acik) */
+#define TRANSIT_STEADY_START_MS     15000U       /* 15 sn >=12.3V sabit kalirsa basla */
+#define TRANSIT_VIN_PULSE_V         13.10f       /* Alternator darbesi gorulme esigi */
+#define TRANSIT_VIN_LOW_CRUISE_V    12.20f       /* Bu seviyenin altinda 10dk kalirsa dur */
 #define TRANSIT_VIN_HARD_STOP_V     11.90f       /* Arac akusu alt koruma siniri */
-#define TRANSIT_START_DELAY_MS      10000U       /* 10 sn onay */
 #define TRANSIT_LOW_STOP_MS         15000U       /* <11.9V 15 sn surerse dur */
-#define TRANSIT_NO_ALT_TIMEOUT_MS   900000U      /* 15 dk boyunca >13.1V gorulmezse motor durmustur */
+#define TRANSIT_LOW_CRUISE_MS       600000U      /* <12.2V (darbesiz) 10 dk surerse dur */
+
+/* Akim tetikli, voltaj teyitli fis cekilme algilama */
+#define PLUG_CHECK_I_TRIG_A         0.015f       /* <15 mA dusunce fis cekilmis olabilir */
+#define PLUG_CHECK_DELAY_MS         3000U        /* Ilk teyit icin 3 sn bekle */
+#define PLUG_CHECK_RECHECK_MS       30000U       /* Float'ta akim <15mA ise 30 sn'de bir teyit */
+#define PLUG_CHECK_PROBE_MS         200U         /* 200 ms PB0 duraklatip PA2 voltaj teyidi */
+#define WAIT_BAT_PLUG_DEBOUNCE_MS   2000U        /* Fis geri takilinca 2 sn oturma onayi */
 
 #define BENCH_VIN_MIN_V             10.80f
 #define VIN_OVERVOLT_V              16.50f

@@ -111,8 +111,16 @@ void LedUi_Update(uint32_t now_ms, const ChargerStatus_t *st)
     switch (st->state) {
     case CHG_STATE_IDLE:
     case CHG_STATE_WAIT_CAR:
-        /* Bekleme: Yesil kisa nabiz (cihaz hazir) */
+        /* Bekleme: Yesil tek kisa nabiz (cihaz hazir) */
         grn = ((now_ms % 2000U) < 100U);
+        break;
+
+    case CHG_STATE_WAIT_BAT:
+        /* Arac enerjili, fis 0V guvenli, aku bekleniyor: Yesil cift kisa nabiz */
+        {
+            uint32_t bt = now_ms % 2000U;
+            grn = (bt < 90U) || (bt >= 200U && bt < 290U);
+        }
         break;
 
     case CHG_STATE_DETECT:
@@ -184,7 +192,7 @@ void LedUi_Update(uint32_t now_ms, const ChargerStatus_t *st)
             if (st->state == CHG_STATE_FAULT) {
                 ChargerFsm_CmdResetFault();
             } else if (st->state == CHG_STATE_IDLE || st->state == CHG_STATE_WAIT_CAR ||
-                       st->state == CHG_STATE_DONE) {
+                       st->state == CHG_STATE_WAIT_BAT || st->state == CHG_STATE_DONE) {
                 ChargerFsm_CmdStart();
             } else {
                 ChargerFsm_CmdStop();

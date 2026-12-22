@@ -57,3 +57,13 @@
 - `2×` `LM74700-Q1` (`SOT-23-6`) + `2×` `60V <10mΩ` N-MOSFET (`TO-252`) — Native İdeal Diyotlar (`3.2V–65V`)
 - `1×` `INA240A3` (`SOIC-8`) + `2×` `10 mΩ 2512 %1` paralel (`5 mΩ` gerçek Kelvin yol)
 - `0805` `%1` dirençler + `0805 X7R` kondansatörler + `1N4148` SMD (`PB8` kademe diyodu) + `2N7002` (Buzzer sürücü)
+
+---
+
+## 4. V3 Masada Doğrulanmış PCB Tasarım Kuralları (Kesin Uygulanacak)
+1. **Analog Yıldız Toprak (`AGND` — 10× Sıçrama Engeli):** `PA1 (V_IN)`, `PA2 (V_BAT)` ve `PB1 (NTC)` gerilim bölücülerinin `GND` bacakları kesinlikle güç eksi (`-OUT` / `-IN`) barasına değil, ayrı ve akımsız bir sinyal yoluyla **doğrudan STM32 `GND` pinine** bağlanacak. *(Masada `159 mΩ → 43 mΩ` fark doğrulandı!)*
+2. **4 Telli Kelvin `PA2` Ölçüm Noktası:** `PA2 (V_BAT)` bölücüsünün üst `10 kΩ` ucu sigorta yuvasından **sonra** doğrudan **`XT60 +`** çıkış padinden alınacak (sigorta/yuva direnci ölçümden tamamen çıkar).
+3. **Çıkış Sigortası:** `8A` hızlı cam sigorta (`5×20mm`) — düşük iç direnç, `P600S` (`400A` darbe) ile milisaniyede atar.
+4. **Ana Güç Anahtarı (`KCD1`, `12V 20A`, `~19×13 mm`):** Giriş `+-` kablo padleri kablo kenarında yan yana olur; `+12V_RAW` kalın `2 oz` bakır yol PCB'nin karşı (LED/Anahtar) kenarına uzanır ve anahtarın hemen dibinde `SW_IN` / `SW_OUT` (`Ø 1.8 mm` lehim deliği veya `5.08 mm` klemens) olarak iki bağlantı noktası bırakılır (kutu içi kablo karmaşası sıfır!).
+5. **NTC Prob Konumu:** Paslanmaz `10 kΩ` NTC probu kutu dışına (kablo çentiğinden dışarı) çıkarılır → gerçek ortam/akü sıcaklığı; kutu içi sıcaklık koruması STM32 dahili sensörüyle yapılır.
+6. **STM32 Harici SPI1 Flash:** WeAct Black Pill v3.1 kart arkasında **`Winbond W25Q64JVSIQ` (`8 MB`, `EF4017`)** lehimli; `PA4..PA7` bu çipe ayrılmıştır, PWM `PB5 (TIM3_CH2)` üzerinden sürülür.

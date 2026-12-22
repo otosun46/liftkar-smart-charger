@@ -8,6 +8,7 @@
 typedef enum {
     CHG_STATE_IDLE = 0,       /* Durduruldu / hazir bekliyor */
     CHG_STATE_WAIT_CAR,       /* Arac/Transit modu: motor calismasi bekleniyor */
+    CHG_STATE_WAIT_BAT,       /* Arac acik, cikis 0V guvenli, aku fisi bekleniyor */
     CHG_STATE_DETECT,         /* Aku algilama + OCV kaydi */
     CHG_STATE_SOFT_START,     /* RC filtre on-ayar + yumusak baslangic */
     CHG_STATE_HEALTH_TEST,    /* 2.4 sn kademeli DC ic direnc (R_ic) olcumu */

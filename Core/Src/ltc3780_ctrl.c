@@ -77,6 +77,17 @@ void LtcCtrl_Enable(void)
     s_enabled = true;
 }
 
+void LtcCtrl_Pause(bool pause)
+{
+    if (pause) {
+        HAL_GPIO_WritePin(CHG_LTC_EN_PORT, CHG_LTC_EN_PIN, GPIO_PIN_RESET);
+        s_enabled = false;
+    } else {
+        HAL_GPIO_WritePin(CHG_LTC_EN_PORT, CHG_LTC_EN_PIN, GPIO_PIN_SET);
+        s_enabled = true;
+    }
+}
+
 bool LtcCtrl_IsEnabled(void)
 {
     return s_enabled;

@@ -6,6 +6,7 @@
 void  LtcCtrl_Init(TIM_HandleTypeDef *htim_pwm, uint32_t tim_channel);
 void  LtcCtrl_Disable(void);
 void  LtcCtrl_Enable(void);
+void  LtcCtrl_Pause(bool pause); /* PWM'i bozmadan sadece PB0'i kisa sure duraklatir */
 bool  LtcCtrl_IsEnabled(void);
 
 /* Cift Kademe (PB8): false = Ust (8.4-29.2V), true = Alt (0.0-15.4V) */

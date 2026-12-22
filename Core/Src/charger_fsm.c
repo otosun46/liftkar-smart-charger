@@ -11,9 +11,18 @@ static ChargerStatus_t  s_st;
 static StoredSettings_t s_store;
 
 static uint32_t s_car_ok_ms       = 0;
+static uint32_t s_car_steady_ms   = 0;
 static uint32_t s_car_low_ms      = 0;
-static uint32_t s_transit_alt_ms  = 0; /* Son >13.1V darbesinden beri gecen sure */
+static uint32_t s_bench_low_ms    = 0;
+static uint32_t s_transit_alt_ms  = 0; /* <12.2V dusuk seyir sayaci */
 static bool     s_transit_used_ign = false;
+static uint32_t s_wait_bat_ms     = 0; /* WAIT_BAT fis oturma onayi */
+static uint32_t s_low_i_ms        = 0; /* <15mA dusuk akim sayaci */
+static bool     s_low_i_confirmed_once = false;
+static bool     s_probe_active    = false;
+static uint32_t s_probe_ms        = 0;
+static bool     s_skip_to_float   = false; /* AGM zaten doluysa direkt Float */
+static uint8_t  s_fault_retries   = 0;
 static uint32_t s_tail_ms         = 0;
 static uint32_t s_rebulk_ms       = 0;
 static uint32_t s_sec_accum_ms    = 0;
@@ -103,7 +112,13 @@ static void enter_state(ChargerState_t next)
     s_tail_ms      = 0U;
     s_rebulk_ms    = 0U;
     s_reg_err_ms   = 0U;
+    s_bench_low_ms = 0U;
     s_wake_ok_ms   = 0U;
+    s_wait_bat_ms  = 0U;
+    s_low_i_ms     = 0U;
+    s_low_i_confirmed_once = false;
+    s_probe_active = false;
+    s_probe_ms     = 0U;
     s_soft_enabled = false;
     if (next == CHG_STATE_HEALTH_TEST || next == CHG_STATE_CAL_CABLE) {
         s_ht_v1_sum = s_ht_i1_sum = 0.0f;
@@ -113,7 +128,10 @@ static void enter_state(ChargerState_t next)
         s_abs_min_i  = 99.0f;
         s_runaway_ms = 0U;
     } else if (next == CHG_STATE_FLOAT) {
-        s_high_flt_ms = 0U;
+        s_high_flt_ms   = 0U;
+        s_fault_retries = 0U;
+    } else if (next == CHG_STATE_WAIT_CAR) {
+        s_fault_retries = 0U;
     }
 }
 
@@ -281,8 +299,13 @@ void ChargerFsm_Init(void)
     AdcSense_SetCableMohm(s_st.r_cable_mohm);
     load_profile_health_from_store(s_st.profile_id);
 
-    s_car_ok_ms = s_car_low_ms = s_transit_alt_ms = 0U;
+    s_car_ok_ms = s_car_steady_ms = s_car_low_ms = s_transit_alt_ms = 0U;
     s_tail_ms = s_rebulk_ms = s_sec_accum_ms = s_reg_err_ms = 0U;
+    s_wait_bat_ms = s_low_i_ms = s_probe_ms = 0U;
+    s_low_i_confirmed_once = false;
+    s_probe_active = false;
+    s_skip_to_float = false;
+    s_fault_retries = 0U;
     s_health_only = false;
     s_health_done = false;
     s_session_counted = false;
@@ -295,7 +318,7 @@ void ChargerFsm_CmdStart(void)
         return;
     }
     if (s_st.state == CHG_STATE_IDLE || s_st.state == CHG_STATE_WAIT_CAR ||
-        s_st.state == CHG_STATE_DONE) {
+        s_st.state == CHG_STATE_WAIT_BAT || s_st.state == CHG_STATE_DONE) {
         s_st.charged_ah = 0.0f;
         s_st.charged_wh = 0.0f;
         s_st.session_sec = 0U;
@@ -303,8 +326,10 @@ void ChargerFsm_CmdStart(void)
         s_st.r_derated = false;
         s_health_only = false;
         s_health_done = false;
+        s_skip_to_float = false;
         s_session_counted = false;
         s_transit_alt_ms = 0U;
+        s_fault_retries = 0U;
         enter_state(CHG_STATE_DETECT);
         LedUi_Beep(BUZZ_OK);
     }
@@ -316,10 +341,11 @@ void ChargerFsm_CmdHealthTest(void)
         return;
     }
     if (s_st.state == CHG_STATE_IDLE || s_st.state == CHG_STATE_WAIT_CAR ||
-        s_st.state == CHG_STATE_DONE) {
+        s_st.state == CHG_STATE_WAIT_BAT || s_st.state == CHG_STATE_DONE) {
         s_st.diag = DIAG_OK;
         s_health_only = true;
         s_health_done = false;
+        s_skip_to_float = false;
         enter_state(CHG_STATE_DETECT);
         LedUi_Beep(BUZZ_OK);
     } else if (s_st.state == CHG_STATE_BULK || s_st.state == CHG_STATE_ABSORPTION ||
@@ -333,6 +359,7 @@ void ChargerFsm_CmdStop(void)
 {
     LtcCtrl_Disable();
     s_health_only = false;
+    s_skip_to_float = false;
     s_st.i_target_active = 0.0f;
     s_st.v_target_active = 0.0f;
     if (s_st.state != CHG_STATE_FAULT) {
@@ -346,6 +373,7 @@ void ChargerFsm_CmdResetFault(void)
     s_st.fault = FAULT_NONE;
     s_st.diag  = DIAG_OK;
     s_health_only = false;
+    s_fault_retries = 0U;
     enter_state(is_vehicle_mode(s_st.mode) ? CHG_STATE_WAIT_CAR : CHG_STATE_IDLE);
 }
 
@@ -363,10 +391,11 @@ void ChargerFsm_CmdSetMode(ChargerMode_t mode)
     }
 
     s_st.mode = mode;
-    s_car_ok_ms = s_car_low_ms = s_transit_alt_ms = 0U;
+    s_car_ok_ms = s_car_steady_ms = s_car_low_ms = s_transit_alt_ms = 0U;
     if (s_st.state == CHG_STATE_IDLE && is_vehicle_mode(mode)) {
         enter_state(CHG_STATE_WAIT_CAR);
-    } else if (s_st.state == CHG_STATE_WAIT_CAR && mode == CHG_MODE_BENCH) {
+    } else if ((s_st.state == CHG_STATE_WAIT_CAR || s_st.state == CHG_STATE_WAIT_BAT) &&
+               mode == CHG_MODE_BENCH) {
         enter_state(CHG_STATE_IDLE);
     }
     sync_store_and_save();
@@ -563,6 +592,52 @@ void ChargerFsm_CmdManualPwmOff(void)
     }
 }
 
+/* Akim tetikli, voltaj teyitli fis cekilme algilama (BULK / ABS / FLOAT).
+ * Normal sarjda (>=15 mA) hic kesme yapmaz! Sadece <15 mA dusunce tek seferlik
+ * 200ms PB0 duraklatip PA2 ile teyit eder; fis cekildiyse cikisi 0V yapar. */
+static bool run_plug_presence_check(uint32_t dt_ms, const AdcMeasurements_t *m, const BatteryProfile_t *p)
+{
+    if (s_probe_active) {
+        s_probe_ms += dt_ms;
+        if (s_probe_ms >= PLUG_CHECK_PROBE_MS) {
+            s_probe_active = false;
+            s_probe_ms = 0U;
+            if (m->v_bat_raw < (p->v_min_det * 0.5f)) {
+                LtcCtrl_Disable();
+                s_st.i_target_active = 0.0f;
+                s_st.v_target_active = 0.0f;
+                s_st.bat_type = BAT_TYPE_NONE;
+                s_low_i_ms = 0U;
+                s_low_i_confirmed_once = false;
+                enter_state(is_vehicle_mode(s_st.mode) ? CHG_STATE_WAIT_BAT : CHG_STATE_IDLE);
+                return true;
+            }
+            /* Aku hala takili (sadece <15mA bakim akimi cekiyor) -> kesintisiz devam */
+            LtcCtrl_Pause(false);
+            s_low_i_ms = 0U;
+            s_low_i_confirmed_once = true;
+        }
+        return false;
+    }
+
+    if (m->i_bat < PLUG_CHECK_I_TRIG_A) {
+        s_low_i_ms += dt_ms;
+        uint32_t wait_need = s_low_i_confirmed_once ? PLUG_CHECK_RECHECK_MS : PLUG_CHECK_DELAY_MS;
+        if (s_low_i_ms >= wait_need) {
+            LtcCtrl_Pause(true);
+            s_probe_active = true;
+            s_probe_ms = 0U;
+            s_low_i_ms = 0U;
+        }
+    } else {
+        s_low_i_ms = 0U;
+        if (m->i_bat >= (PLUG_CHECK_I_TRIG_A + 0.015f)) {
+            s_low_i_confirmed_once = false;
+        }
+    }
+    return false;
+}
+
 void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
 {
     s_st.state_ms += dt_ms;
@@ -616,8 +691,8 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
         return;
     }
 
-    if (charging_active) {
-        if (m->v_bat > p->v_ov) {
+    if (charging_active || s_st.state == CHG_STATE_WAIT_BAT) {
+        if (charging_active && m->v_bat > p->v_ov) {
             trigger_fault(FAULT_BAT_OVERVOLT);
             return;
         }
@@ -627,7 +702,7 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
                 s_car_low_ms += dt_ms;
                 if (s_car_low_ms >= CAR_STOP_DELAY_MS) {
                     LtcCtrl_Disable();
-                    s_car_ok_ms = s_car_low_ms = 0U;
+                    s_car_ok_ms = s_car_steady_ms = s_car_low_ms = 0U;
                     enter_state(CHG_STATE_WAIT_CAR);
                     return;
                 }
@@ -635,8 +710,9 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
                 s_car_low_ms = 0U;
             }
         } else if (s_st.mode == CHG_MODE_TRANSIT) {
-            /* 2025 Ford Transit Akilli Alternator izleyici */
-            if (m->v_in >= TRANSIT_VIN_PULSE_V || s_st.ign_high) {
+            /* 2025 Ford Transit Akilli Alternator izleyici:
+             * Otobanda 12.3-12.6V seyri kesmez; <12.2V (10dk) veya <11.9V (15sn) durur */
+            if (m->v_in >= TRANSIT_VIN_LOW_CRUISE_V || m->v_in >= TRANSIT_VIN_PULSE_V || s_st.ign_high) {
                 s_transit_alt_ms = 0U;
             } else {
                 s_transit_alt_ms += dt_ms;
@@ -651,7 +727,7 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
                 s_car_low_ms += dt_ms;
                 if (s_car_low_ms >= TRANSIT_LOW_STOP_MS) {
                     LtcCtrl_Disable();
-                    s_car_ok_ms = s_car_low_ms = s_transit_alt_ms = 0U;
+                    s_car_ok_ms = s_car_steady_ms = s_car_low_ms = s_transit_alt_ms = 0U;
                     s_transit_used_ign = false;
                     enter_state(CHG_STATE_WAIT_CAR);
                     return;
@@ -660,28 +736,41 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
                 s_car_low_ms = 0U;
             }
 
-            if (s_transit_alt_ms >= TRANSIT_NO_ALT_TIMEOUT_MS) {
+            if (s_transit_alt_ms >= TRANSIT_LOW_CRUISE_MS) {
                 LtcCtrl_Disable();
-                s_car_ok_ms = s_car_low_ms = s_transit_alt_ms = 0U;
+                s_car_ok_ms = s_car_steady_ms = s_car_low_ms = s_transit_alt_ms = 0U;
                 enter_state(CHG_STATE_WAIT_CAR);
                 return;
             }
-        } else {
+        } else if (charging_active) {
             if (m->v_in < BENCH_VIN_MIN_V) {
-                trigger_fault(FAULT_VIN_LOW);
-                return;
+                s_bench_low_ms += dt_ms;
+                if (s_bench_low_ms >= 500U) {
+                    trigger_fault(FAULT_VIN_LOW);
+                    return;
+                }
+            } else {
+                s_bench_low_ms = 0U;
             }
         }
     } else if (s_st.state == CHG_STATE_PSU || s_st.state == CHG_STATE_WAKEUP ||
                s_st.state == CHG_STATE_CAL_CABLE) {
         if (m->v_in < BENCH_VIN_MIN_V) {
-            trigger_fault(FAULT_VIN_LOW);
-            return;
+            s_bench_low_ms += dt_ms;
+            if (s_bench_low_ms >= 500U) {
+                trigger_fault(FAULT_VIN_LOW);
+                return;
+            }
+        } else {
+            s_bench_low_ms = 0U;
         }
+    } else {
+        s_bench_low_ms = 0U;
     }
 
     /* Katman 3: 500ms Regulasyon Takip Bekcisi (BULK / ABS / FLOAT / PSU) */
-    if ((s_st.state == CHG_STATE_BULK || s_st.state == CHG_STATE_ABSORPTION ||
+    if (!s_probe_active &&
+        (s_st.state == CHG_STATE_BULK || s_st.state == CHG_STATE_ABSORPTION ||
          s_st.state == CHG_STATE_FLOAT || s_st.state == CHG_STATE_PSU) &&
         s_st.state_ms >= 1500U) {
         float v_chk = (s_st.state == CHG_STATE_PSU) ? m->v_bat_raw : m->v_bat;
@@ -753,21 +842,58 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
             s_st.v_ocv = m->v_bat;
         }
 
-        bool vin_ok = false;
-        uint32_t need_ms = CAR_START_DELAY_MS;
+        bool ready_to_start = false;
         if (s_st.mode == CHG_MODE_TRANSIT) {
-            vin_ok = (s_st.ign_high && m->v_in >= 12.00f) || (m->v_in >= TRANSIT_VIN_START_V);
-            need_ms = TRANSIT_START_DELAY_MS;
+            /* Hizli baslatma: >13.2V veya IGN_IN 3 sn */
+            if ((s_st.ign_high && m->v_in >= 12.00f) || (m->v_in >= TRANSIT_VIN_FAST_START_V)) {
+                s_car_ok_ms += dt_ms;
+            } else {
+                s_car_ok_ms = 0U;
+            }
+            /* Sabit canli priz baslatma: >=12.3V 15 sn */
+            if (m->v_in >= TRANSIT_VIN_STEADY_START_V) {
+                s_car_steady_ms += dt_ms;
+            } else {
+                s_car_steady_ms = 0U;
+            }
+            ready_to_start = (s_car_ok_ms >= TRANSIT_FAST_START_MS) ||
+                             (s_car_steady_ms >= TRANSIT_STEADY_START_MS);
         } else {
-            vin_ok = (m->v_in >= CAR_VIN_START_V);
+            if (m->v_in >= CAR_VIN_START_V) {
+                s_car_ok_ms += dt_ms;
+            } else {
+                s_car_ok_ms = 0U;
+            }
+            ready_to_start = (s_car_ok_ms >= CAR_START_DELAY_MS);
         }
 
-        if (vin_ok) {
-            s_car_ok_ms += dt_ms;
-            if (s_car_ok_ms >= need_ms) {
-                s_car_ok_ms = 0U;
-                s_transit_alt_ms = 0U;
-                s_transit_used_ign = s_st.ign_high;
+        if (ready_to_start) {
+            s_car_ok_ms = s_car_steady_ms = s_transit_alt_ms = 0U;
+            s_transit_used_ign = s_st.ign_high;
+            s_st.charged_ah = 0.0f;
+            s_st.charged_wh = 0.0f;
+            s_st.session_sec = 0U;
+            s_st.diag = DIAG_OK;
+            s_st.r_derated = false;
+            s_health_only = false;
+            s_health_done = false;
+            s_skip_to_float = false;
+            s_session_counted = false;
+            enter_state(CHG_STATE_DETECT);
+        }
+        break;
+    }
+
+    case CHG_STATE_WAIT_BAT:
+        /* Arac acik, cikis 0V guvenli; Liftkar geri takilinca 2sn onay ile otomatik basla */
+        LtcCtrl_Disable();
+        s_st.i_target_active = 0.0f;
+        s_st.v_target_active = 0.0f;
+        s_st.bat_type = detect_battery_type(m->v_bat, p);
+        if (s_st.bat_type != BAT_TYPE_NONE) {
+            s_st.v_ocv = m->v_bat;
+            s_wait_bat_ms += dt_ms;
+            if (s_wait_bat_ms >= WAIT_BAT_PLUG_DEBOUNCE_MS) {
                 s_st.charged_ah = 0.0f;
                 s_st.charged_wh = 0.0f;
                 s_st.session_sec = 0U;
@@ -775,14 +901,14 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
                 s_st.r_derated = false;
                 s_health_only = false;
                 s_health_done = false;
+                s_skip_to_float = false;
                 s_session_counted = false;
                 enter_state(CHG_STATE_DETECT);
             }
         } else {
-            s_car_ok_ms = 0U;
+            s_wait_bat_ms = 0U;
         }
         break;
-    }
 
     case CHG_STATE_DETECT:
         LtcCtrl_Disable();
@@ -790,7 +916,11 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
             break;
         }
         if (m->v_in < BENCH_VIN_MIN_V) {
-            trigger_fault(FAULT_VIN_LOW);
+            if (is_vehicle_mode(s_st.mode)) {
+                enter_state(CHG_STATE_WAIT_CAR);
+            } else {
+                trigger_fault(FAULT_VIN_LOW);
+            }
             break;
         }
         /* Lityum soguk sarj kilidi kontrolu */
@@ -803,12 +933,15 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
         if (s_st.bat_type != BAT_TYPE_NONE) {
             s_st.v_ocv = m->v_bat;
             match_profile_to_battery(s_st.bat_type);
+            p = ChargerConfig_GetProfile(s_st.profile_id);
+            /* Arac modunda AGM zaten >%95 doluysa (>=26.6V / >=12.8V) gereksiz 28.8V ABS yapma! */
+            s_skip_to_float = (is_vehicle_mode(s_st.mode) && !s_health_only &&
+                               p->chemistry == CHEM_LEAD_ACID && p->v_float > 0.5f &&
+                               m->v_bat >= (p->v_float - 0.80f));
             enter_state(CHG_STATE_SOFT_START);
         } else {
             if (is_vehicle_mode(s_st.mode) && !s_health_only) {
-                if (s_st.state_ms >= 2000U) {
-                    enter_state(CHG_STATE_WAIT_CAR);
-                }
+                enter_state(CHG_STATE_WAIT_BAT);
             } else {
                 trigger_fault(FAULT_NO_BATTERY);
             }
@@ -823,17 +956,21 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
                 s_soft_enabled = true;
             }
         } else {
+            float v_ss_tgt = s_skip_to_float ? v_flt_comp : v_abs_comp;
             float ramp_t = (float)(s_st.state_ms - 60U) / 1500.0f;
             if (ramp_t > 1.0f) ramp_t = 1.0f;
-            float i_goal = s_health_only ? 0.35f : eff_i;
+            float i_goal = (s_health_only || s_skip_to_float) ? 0.35f : eff_i;
             float i_ramp = 0.20f + ramp_t * (i_goal - 0.20f);
             if (i_ramp < 0.20f) i_ramp = 0.20f;
 
-            s_st.v_target_active = v_abs_comp;
+            s_st.v_target_active = v_ss_tgt;
             s_st.i_target_active = i_ramp;
-            LtcCtrl_RegulateStep(m->v_bat, m->i_bat, v_abs_comp, i_ramp, p->v_min_cmd, p->v_max_cmd);
+            LtcCtrl_RegulateStep(m->v_bat, m->i_bat, v_ss_tgt, i_ramp, p->v_min_cmd, p->v_max_cmd);
 
-            if (s_st.state_ms >= (s_health_only ? 600U : 1560U)) {
+            if (s_skip_to_float && s_st.state_ms >= 460U) {
+                s_skip_to_float = false;
+                enter_state(CHG_STATE_FLOAT);
+            } else if (!s_skip_to_float && s_st.state_ms >= (s_health_only ? 600U : 1560U)) {
                 if (!s_health_done) {
                     enter_state(CHG_STATE_HEALTH_TEST);
                 } else {
@@ -917,11 +1054,14 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
     }
 
     case CHG_STATE_BULK:
+        if (run_plug_presence_check(dt_ms, m, p)) {
+            break;
+        }
         s_st.v_target_active = v_abs_comp;
         s_st.i_target_active = eff_i;
         LtcCtrl_RegulateStep(m->v_bat, m->i_bat, v_abs_comp, eff_i, p->v_min_cmd, p->v_max_cmd);
 
-        if (m->v_bat >= (v_abs_comp - 0.06f)) {
+        if (!s_probe_active && m->v_bat >= (v_abs_comp - 0.06f)) {
             if (p->chemistry == CHEM_LEAD_ACID &&
                 s_st.v_ocv > 1.0f && s_st.v_ocv < p->v_discharged &&
                 s_st.state_ms < 240000U && s_st.charged_ah < (p->capacity_ah * 0.03f)) {
@@ -938,6 +1078,9 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
         break;
 
     case CHG_STATE_ABSORPTION: {
+        if (run_plug_presence_check(dt_ms, m, p)) {
+            break;
+        }
         s_st.v_target_active = v_abs_comp;
         s_st.i_target_active = eff_i;
         LtcCtrl_RegulateStep(m->v_bat, m->i_bat, v_abs_comp, eff_i, p->v_min_cmd, p->v_max_cmd);
@@ -961,12 +1104,12 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
         uint32_t tail_need = (p->chemistry == CHEM_LITHIUM) ? ABS_TAIL_CONFIRM_LI_MS : ABS_TAIL_CONFIRM_MS;
         bool abs_done = false;
 
-        if (m->i_bat <= p->i_tail) {
+        if (!s_probe_active && m->i_bat <= p->i_tail) {
             s_tail_ms += dt_ms;
             if (s_tail_ms >= tail_need) {
                 abs_done = true;
             }
-        } else {
+        } else if (!s_probe_active) {
             s_tail_ms = 0U;
         }
 
@@ -989,10 +1132,19 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
         break;
     }
 
-    case CHG_STATE_FLOAT:
+    case CHG_STATE_FLOAT: {
+        if (run_plug_presence_check(dt_ms, m, p)) {
+            break;
+        }
+        /* Float'ta akunun 14.4->13.6V yavas inisi sirasinda PWM'in 8.4V/Alt Kademeye
+         * cakilmasini (windup) engelle: en fazla v_float - 0.50V'a kadar in */
+        float v_flt_min = v_flt_comp - 0.50f;
+        if (v_flt_min < p->v_min_cmd) {
+            v_flt_min = p->v_min_cmd;
+        }
         s_st.v_target_active = v_flt_comp;
         s_st.i_target_active = eff_i;
-        LtcCtrl_RegulateStep(m->v_bat, m->i_bat, v_flt_comp, eff_i, p->v_min_cmd, p->v_max_cmd);
+        LtcCtrl_RegulateStep(m->v_bat, m->i_bat, v_flt_comp, eff_i, v_flt_min, p->v_max_cmd);
 
         if (s_st.state_ms >= 180000U) {
             if (m->i_bat > (p->i_tail * 1.15f)) {
@@ -1005,16 +1157,17 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
             }
         }
 
-        if (m->v_bat < p->v_rebulk || m->i_bat > (p->i_tail * 3.0f)) {
+        if (!s_probe_active && (m->v_bat < p->v_rebulk || m->i_bat > (p->i_tail * 3.0f))) {
             s_rebulk_ms += dt_ms;
             if (s_rebulk_ms >= 10000U) {
                 s_health_done = false;
                 enter_state(CHG_STATE_BULK);
             }
-        } else {
+        } else if (!s_probe_active) {
             s_rebulk_ms = 0U;
         }
         break;
+    }
 
     case CHG_STATE_WAKEUP: {
         float v_wake = 12.50f;
@@ -1166,6 +1319,13 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
     case CHG_STATE_FAULT:
     default:
         LtcCtrl_Disable();
+        /* Arac/Transit modunda gecici soket darbesi (OVERCUR / REG_ERR) 30sn sonra en fazla 2 kez oto-toparlar */
+        if (is_vehicle_mode(s_st.mode) && s_fault_retries < 2U && s_st.state_ms >= 30000U &&
+            (s_st.fault == FAULT_OVERCURRENT || s_st.fault == FAULT_REG_ERROR)) {
+            s_fault_retries++;
+            s_st.fault = FAULT_NONE;
+            enter_state(CHG_STATE_WAIT_BAT);
+        }
         break;
     }
 }
@@ -1180,6 +1340,7 @@ const char *ChargerFsm_StateStr(ChargerState_t st)
     switch (st) {
     case CHG_STATE_IDLE:        return "IDLE";
     case CHG_STATE_WAIT_CAR:    return "WAIT_CAR";
+    case CHG_STATE_WAIT_BAT:    return "WAIT_BAT";
     case CHG_STATE_DETECT:      return "DETECT";
     case CHG_STATE_SOFT_START:  return "SOFT";
     case CHG_STATE_HEALTH_TEST: return "HEALTH";
