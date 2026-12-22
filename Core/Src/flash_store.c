@@ -30,8 +30,8 @@ static BatteryProfile_t s_profiles[PROFILE_COUNT] = {
         .i_default    = 1.50f,
         .i_max        = 1.80f,
         .i_tail       = 0.15f,
-        .r_good_mohm  = 100.0f,
-        .r_bad_mohm   = 320.0f,
+        .r_good_mohm  = 290.0f,
+        .r_bad_mohm   = 750.0f,
         .v_discharged = 24.80f
     },
     [PROFILE_YUASA_12V35] = {
@@ -49,7 +49,7 @@ static BatteryProfile_t s_profiles[PROFILE_COUNT] = {
         .i_default    = 2.50f,
         .i_max        = 2.50f,
         .i_tail       = 0.35f,
-        .r_good_mohm  = 25.0f,
+        .r_good_mohm  = 30.0f,
         .r_bad_mohm   = 95.0f,
         .v_discharged = 12.35f
     },
@@ -68,8 +68,8 @@ static BatteryProfile_t s_profiles[PROFILE_COUNT] = {
         .i_default    = 1.20f,
         .i_max        = 1.50f,
         .i_tail       = 0.15f,
-        .r_good_mohm  = 45.0f,
-        .r_bad_mohm   = 160.0f,
+        .r_good_mohm  = 145.0f,
+        .r_bad_mohm   = 380.0f,
         .v_discharged = 12.35f
     },
     [PROFILE_AGM_24V_L] = {
@@ -87,8 +87,8 @@ static BatteryProfile_t s_profiles[PROFILE_COUNT] = {
         .i_default    = 2.50f,
         .i_max        = 2.50f,
         .i_tail       = 0.25f,
-        .r_good_mohm  = 55.0f,
-        .r_bad_mohm   = 200.0f,
+        .r_good_mohm  = 110.0f,
+        .r_bad_mohm   = 320.0f,
         .v_discharged = 24.80f
     },
     [PROFILE_CUSTOM_1] = {

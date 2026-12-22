@@ -1020,14 +1020,18 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
                 float di = i2 - i1;
                 float dv = v2 - v1;
 
-                if (di >= 0.25f && dv > 0.005f) {
+                /* Dolu aku korumasi: V2 gazlanma/CV duvarina (v_abs - 0.35V) dayandiysa
+                 * olculen deger R_ic degil doluluk duvaridir -> sahte ZAYIF yazma! */
+                bool hit_cv_wall = (v2 >= (v_abs_comp - 0.35f));
+
+                if (!hit_cv_wall && di >= 0.25f && dv > 0.005f) {
                     float r_mohm = (dv / di) * 1000.0f;
                     r_mohm = clampf(r_mohm, 10.0f, 2500.0f);
                     s_st.r_int_mohm = (uint16_t)(r_mohm + 0.5f);
                     s_st.soh_pct    = calc_soh_from_r(r_mohm, p);
 
-                    /* Kucuk / cok yasli aku koruma freni (Katman 2C, saf Kelvin esigi) */
-                    float r_brake_th = (p->nominal_v == 24U) ? 380.0f : 220.0f;
+                    /* Kucuk / cok yasli aku koruma freni (profile uyumlu %90 r_bad esigi) */
+                    float r_brake_th = p->r_bad_mohm * 0.90f;
                     if (r_mohm > r_brake_th && s_st.i_target_user > 1.20f) {
                         s_st.r_derated = true;
                         s_st.diag = DIAG_R_DERATED;
