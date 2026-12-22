@@ -21,6 +21,7 @@ static uint32_t s_low_i_ms        = 0; /* <15mA dusuk akim sayaci */
 static bool     s_low_i_confirmed_once = false;
 static bool     s_probe_active    = false;
 static uint32_t s_probe_ms        = 0;
+static uint32_t s_probe_blank_ms  = 0; /* PB0 tekrar acilinca 1.5sn toparlanma maskesi */
 static bool     s_skip_to_float   = false; /* AGM zaten doluysa direkt Float */
 static uint8_t  s_fault_retries   = 0;
 static uint32_t s_tail_ms         = 0;
@@ -120,6 +121,7 @@ static void enter_state(ChargerState_t next)
     s_low_i_confirmed_once = false;
     s_probe_active = false;
     s_probe_ms     = 0U;
+    s_probe_blank_ms = 0U;
     s_soft_enabled = false;
     if (next == CHG_STATE_HEALTH_TEST || next == CHG_STATE_CAL_CABLE) {
         s_ht_v1_sum = s_ht_i1_sum = 0.0f;
@@ -303,7 +305,7 @@ void ChargerFsm_Init(void)
 
     s_car_ok_ms = s_car_steady_ms = s_car_low_ms = s_transit_alt_ms = 0U;
     s_tail_ms = s_rebulk_ms = s_sec_accum_ms = s_reg_err_ms = 0U;
-    s_wait_bat_ms = s_low_i_ms = s_probe_ms = 0U;
+    s_wait_bat_ms = s_low_i_ms = s_probe_ms = s_probe_blank_ms = 0U;
     s_low_i_confirmed_once = false;
     s_probe_active = false;
     s_skip_to_float = false;
@@ -599,6 +601,11 @@ void ChargerFsm_CmdManualPwmOff(void)
  * 200ms PB0 duraklatip PA2 ile teyit eder; fis cekildiyse cikisi 0V yapar. */
 static bool run_plug_presence_check(uint32_t dt_ms, const AdcMeasurements_t *m, const BatteryProfile_t *p)
 {
+    if (s_probe_blank_ms > 0U) {
+        if (s_probe_blank_ms > dt_ms) s_probe_blank_ms -= dt_ms;
+        else s_probe_blank_ms = 0U;
+    }
+
     if (s_probe_active) {
         s_probe_ms += dt_ms;
         if (s_probe_ms >= PLUG_CHECK_PROBE_MS) {
@@ -614,11 +621,21 @@ static bool run_plug_presence_check(uint32_t dt_ms, const AdcMeasurements_t *m, 
                 enter_state(is_vehicle_mode(s_st.mode) ? CHG_STATE_WAIT_BAT : CHG_STATE_IDLE);
                 return true;
             }
-            /* Aku hala takili (sadece <15mA bakim akimi cekiyor) -> kesintisiz devam */
+            /* Aku hala takili -> PB0 ac ve 1.5sn toparlanma maskesi koy */
             LtcCtrl_Pause(false);
             s_low_i_ms = 0U;
             s_low_i_confirmed_once = true;
+            s_probe_blank_ms = 1500U;
         }
+        return false;
+    }
+
+    /* ABS'de aku takili oldugu 1 kez teyit edildiyse 3 dk bitene kadar tekrar kesme yapma! */
+    if (s_st.state == CHG_STATE_ABSORPTION && s_low_i_confirmed_once) {
+        return false;
+    }
+
+    if (s_probe_blank_ms > 0U) {
         return false;
     }
 
@@ -633,7 +650,8 @@ static bool run_plug_presence_check(uint32_t dt_ms, const AdcMeasurements_t *m, 
         }
     } else {
         s_low_i_ms = 0U;
-        if (m->i_bat >= (PLUG_CHECK_I_TRIG_A + 0.015f)) {
+        /* Sadece gercek yuksek akima (>=150mA) cikinca tekrar 3sn hizli kontrolu kur */
+        if (m->i_bat >= 0.15f) {
             s_low_i_confirmed_once = false;
         }
     }
@@ -771,7 +789,7 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
     }
 
     /* Katman 3: 500ms Regulasyon Takip Bekcisi (BULK / ABS / FLOAT / PSU) */
-    if (!s_probe_active &&
+    if (!s_probe_active && s_probe_blank_ms == 0U &&
         (s_st.state == CHG_STATE_BULK || s_st.state == CHG_STATE_ABSORPTION ||
          s_st.state == CHG_STATE_FLOAT || s_st.state == CHG_STATE_PSU) &&
         s_st.state_ms >= 1500U) {
@@ -1129,13 +1147,15 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
         uint32_t tail_need = (p->chemistry == CHEM_LITHIUM) ? ABS_TAIL_CONFIRM_LI_MS : ABS_TAIL_CONFIRM_MS;
         bool abs_done = false;
 
-        if (!s_probe_active && m->i_bat <= p->i_tail) {
-            s_tail_ms += dt_ms;
-            if (s_tail_ms >= tail_need) {
-                abs_done = true;
+        if (!s_probe_active && s_probe_blank_ms == 0U) {
+            if (m->i_bat <= p->i_tail) {
+                s_tail_ms += dt_ms;
+                if (s_tail_ms >= tail_need) {
+                    abs_done = true;
+                }
+            } else if (m->i_bat > (p->i_tail + 0.03f)) {
+                s_tail_ms = 0U;
             }
-        } else if (!s_probe_active) {
-            s_tail_ms = 0U;
         }
 
         if (abs_done || s_st.state_ms >= (ABS_TIMEOUT_SEC * 1000U)) {
