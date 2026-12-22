@@ -915,6 +915,11 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
         if (s_st.state_ms < 250U) {
             break;
         }
+        /* LTC3780 kesin kapaliyken (0A) INA240 sifir noktasini tazele */
+        if (!s_soft_enabled) {
+            AdcSense_CalibrateZero();
+            s_soft_enabled = true;
+        }
         if (m->v_in < BENCH_VIN_MIN_V) {
             if (is_vehicle_mode(s_st.mode)) {
                 enter_state(CHG_STATE_WAIT_CAR);
@@ -1085,7 +1090,7 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
         s_st.i_target_active = eff_i;
         LtcCtrl_RegulateStep(m->v_bat, m->i_bat, v_abs_comp, eff_i, p->v_min_cmd, p->v_max_cmd);
 
-        if (s_st.state_ms >= 180000U) {
+        if (!s_probe_active && s_st.state_ms >= 180000U) {
             if (m->i_bat < s_abs_min_i) {
                 s_abs_min_i = m->i_bat;
                 s_runaway_ms = 0U;
