@@ -48,6 +48,7 @@ static uint16_t s_ht_n2           = 0U;
 
 /* ABS termal kacak & Float yuksek akim izleyici */
 static float    s_abs_min_i       = 99.0f;
+static float    s_abs_i_slow      = 0.0f;
 static uint32_t s_runaway_ms      = 0U;
 static uint32_t s_high_flt_ms     = 0U;
 static bool     s_session_counted = false;
@@ -126,6 +127,7 @@ static void enter_state(ChargerState_t next)
         s_ht_n1 = s_ht_n2 = 0U;
     } else if (next == CHG_STATE_ABSORPTION) {
         s_abs_min_i  = 99.0f;
+        s_abs_i_slow = 0.0f;
         s_runaway_ms = 0U;
     } else if (next == CHG_STATE_FLOAT) {
         s_high_flt_ms   = 0U;
@@ -1021,12 +1023,16 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
                 float dv = v2 - v1;
 
                 /* Dolu aku korumasi: V2 gazlanma/CV duvarina (v_abs - 0.35V) dayandiysa
-                 * olculen deger R_ic degil doluluk duvaridir -> sahte ZAYIF yazma! */
+                 * veya aku zaten >%90 doluysa (OCV >= v_float - 0.85V) ve polarizasyonla
+                 * yuksek R_ic veriyorsa sahte ZAYIF yazma -> FULL_SKIP! */
                 bool hit_cv_wall = (v2 >= (v_abs_comp - 0.35f));
+                bool bat_full_ocv = (p->chemistry == CHEM_LEAD_ACID && p->v_float > 0.5f &&
+                                     s_st.v_ocv >= (p->v_float - 0.85f));
+                float r_calc = (di >= 0.25f && dv > 0.005f) ? ((dv / di) * 1000.0f) : 0.0f;
+                bool full_polarized = (bat_full_ocv && r_calc > (p->r_good_mohm * 1.6f));
 
-                if (!hit_cv_wall && di >= 0.25f && dv > 0.005f) {
-                    float r_mohm = (dv / di) * 1000.0f;
-                    r_mohm = clampf(r_mohm, 10.0f, 2500.0f);
+                if (!hit_cv_wall && !full_polarized && di >= 0.25f && dv > 0.005f) {
+                    float r_mohm = clampf(r_calc, 10.0f, 2500.0f);
                     s_st.r_int_mohm = (uint16_t)(r_mohm + 0.5f);
                     s_st.soh_pct    = calc_soh_from_r(r_mohm, p);
 
@@ -1094,11 +1100,21 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
         s_st.i_target_active = eff_i;
         LtcCtrl_RegulateStep(m->v_bat, m->i_bat, v_abs_comp, eff_i, p->v_min_cmd, p->v_max_cmd);
 
+        /* Termal kacak izleyici: 10 sn yavas EMA ile takip et (anlik soket/kablo oynamasi
+         * s_abs_min_i degerini asla bozamaz!) */
+        if (!s_probe_active) {
+            if (s_st.state_ms <= CONTROL_LOOP_PERIOD_MS * 2U || s_abs_i_slow <= 0.001f) {
+                s_abs_i_slow = m->i_bat;
+            } else {
+                s_abs_i_slow = 0.998f * s_abs_i_slow + 0.002f * m->i_bat;
+            }
+        }
+
         if (!s_probe_active && s_st.state_ms >= 180000U) {
-            if (m->i_bat < s_abs_min_i) {
-                s_abs_min_i = m->i_bat;
+            if (s_abs_i_slow < s_abs_min_i) {
+                s_abs_min_i = s_abs_i_slow;
                 s_runaway_ms = 0U;
-            } else if (m->i_bat > (s_abs_min_i + 0.18f)) {
+            } else if (s_abs_i_slow > (s_abs_min_i + 0.22f)) {
                 s_runaway_ms += dt_ms;
                 if (s_runaway_ms >= 120000U) {
                     s_st.diag = DIAG_CELL_RUNAWAY;
