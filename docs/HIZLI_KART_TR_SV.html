@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <title>OTOSUN SC-24 — Hızlı Başvuru Kartı (TR / SV) & Kutu Üstü Etiket</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm; }
+    * { box-sizing: border-box; font-family: Arial, Helvetica, sans-serif; }
+    body { margin: 0; padding: 10mm; background: #fff; color: #000; }
+    .no-print {
+      display: flex; justify-content: space-between; align-items: center;
+      background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 8px;
+      padding: 10px 14px; margin-bottom: 8mm; font-size: 13px;
+    }
+    .btn { background: #0f172a; color: #fff; border: none; padding: 8px 16px; border-radius: 6px; font-weight: 700; cursor: pointer; }
+
+    /* Ust bolum: Iki dilli torpido hizli karti */
+    .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; margin-bottom: 10mm; }
+    .card {
+      border: 1.5px solid #000; border-radius: 3mm; padding: 4.5mm;
+      font-size: 8.5pt; line-height: 1.38;
+    }
+    .brand { display: flex; justify-content: space-between; align-items: center; border-bottom: 1.5px solid #000; padding-bottom: 2mm; margin-bottom: 3mm; }
+    .brand-name { font-size: 13pt; font-weight: 900; letter-spacing: 1px; }
+    .brand-sub { font-size: 7.5pt; color: #333; }
+    h2 { font-size: 9.5pt; margin: 2.5mm 0 1.5mm 0; text-transform: uppercase; letter-spacing: 0.4px; }
+    table { width: 100%; border-collapse: collapse; margin: 1.5mm 0 2.5mm 0; font-size: 8pt; }
+    th, td { border: 0.5px solid #555; padding: 1.2mm 1.8mm; text-align: left; }
+    th { background: #eee; }
+    .dot { display: inline-block; width: 2.6mm; height: 2.6mm; border-radius: 50%; border: 0.6px solid #000; vertical-align: middle; margin-right: 1mm; }
+    .d-grn { background: #22c55e; }
+    .d-yel { background: #f59e0b; }
+    .d-red { background: #ef4444; }
+    ul { margin: 1mm 0; padding-left: 4.5mm; }
+    li { margin-bottom: 1mm; }
+    .url { font-family: monospace; font-size: 7.5pt; background: #f4f4f4; padding: 1.2mm 2mm; border-radius: 1.5mm; display: block; margin-top: 1.5mm; word-break: break-all; }
+
+    /* Alt bolum: 1:1 Kutu Kapagi Etiket Sablonu (120 x 70 mm) */
+    .cut-note { text-align: center; font-size: 8.5pt; color: #444; border-top: 1px dashed #666; padding-top: 5mm; margin-bottom: 4mm; }
+    .lid-label {
+      width: 120mm; height: 70mm; margin: 0 auto;
+      border: 1.5px solid #000; border-radius: 3mm; padding: 5mm 6mm;
+      display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .lid-top { display: flex; justify-content: space-between; align-items: center; border-bottom: 1.5px solid #000; padding-bottom: 2.5mm; }
+    .lid-logo { font-size: 18pt; font-weight: 900; letter-spacing: 2px; }
+    .lid-model { font-size: 10pt; font-weight: 700; text-align: right; }
+    .lid-specs { font-size: 7.5pt; color: #222; display: flex; justify-content: space-between; border-bottom: 0.6px solid #888; padding: 1.8mm 0; }
+    .lid-leds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; text-align: center; padding: 2.5mm 0; }
+    .lid-led-box { border: 0.7px solid #000; border-radius: 2mm; padding: 2mm 1.5mm; font-size: 7.5pt; }
+    .lid-led-box strong { display: block; font-size: 8.5pt; margin-bottom: 0.8mm; }
+    .lid-foot { display: flex; justify-content: space-between; font-size: 7pt; color: #333; border-top: 0.6px solid #888; padding-top: 1.8mm; }
+
+    @media print {
+      body { padding: 0; }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="no-print">
+    <div><strong>Yazdırma:</strong> A4 Dikey (Portrait), Ölçek <strong>%100</strong>. Üstteki iki kart torpido için (TR / SV), alttaki <strong>120×70 mm</strong> çerçeve Kradex kutu kapağı üst etiket şablonudur.</div>
+    <button class="btn" onclick="window.print()">Yazdır (Ctrl+P)</button>
+  </div>
+
+  <!-- TORPİDO HIZLI BAŞVURU KARTLARI (TR + SV) -->
+  <div class="cards">
+    <!-- TÜRKÇE -->
+    <div class="card">
+      <div class="brand">
+        <div>
+          <div class="brand-name">OTOSUN</div>
+          <div class="brand-sub">SmartCharge SC-24 • V3.1</div>
+        </div>
+        <div style="text-align:right; font-size:7.5pt;"><strong>TÜRKÇE</strong><br/>Hızlı Rehber</div>
+      </div>
+
+      <h2>LED Anlamları</h2>
+      <table>
+        <tr><th>LED</th><th>Durum</th></tr>
+        <tr><td><span class="dot d-grn"></span>Yeşil Sabit</td><td><strong>%100 Dolu</strong> (Bakım / Hazır)</td></tr>
+        <tr><td><span class="dot d-grn"></span>Yeşil Çift Nabız</td><td>Fiş <strong>0V Güvenli</strong> — Akü bekleniyor</td></tr>
+        <tr><td><span class="dot d-yel"></span>Sarı Yanıp Söner</td><td><strong>Hızlı Şarj</strong> (&lt;%80) / R_iç Testi</td></tr>
+        <tr><td><span class="dot d-yel"></span>Sarı Sabit</td><td><strong>Son Dolum</strong> (%80–99)</td></tr>
+        <tr><td><span class="dot d-red"></span>Kırmızı Hızlı</td><td><strong>Hata / Koruma</strong> (Kapatıp açın)</td></tr>
+      </table>
+
+      <h2>Taksi Günlük Kullanım</h2>
+      <ul>
+        <li>Anahtar açık kalır — motor çalışınca otomatik şarj eder.</li>
+        <li>Kullanacağınız zaman <strong>fişi çekin</strong> (uç otomatik 0V olur).</li>
+        <li>İş bitince <strong>fişi geri takın</strong> — kıvılcımsız, otomatik başlar.</li>
+        <li>Yalnızca <strong>12V araç prizi</strong>. Çıkış sigortası: <strong>8A hızlı cam</strong>.</li>
+      </ul>
+
+      <h2>Bluetooth Uygulaması (Akü Sağlığı)</h2>
+      <div>Android: <strong>Chrome</strong> • iPhone: <strong>Bluefy</strong> (App Store)</div>
+      <span class="url">https://otosun46.github.io/liftkar-smart-charger/app/</span>
+    </div>
+
+    <!-- SVENSKA -->
+    <div class="card">
+      <div class="brand">
+        <div>
+          <div class="brand-name">OTOSUN</div>
+          <div class="brand-sub">SmartCharge SC-24 • V3.1</div>
+        </div>
+        <div style="text-align:right; font-size:7.5pt;"><strong>SVENSKA</strong><br/>Snabbguide</div>
+      </div>
+
+      <h2>LED-Indikatorer</h2>
+      <table>
+        <tr><th>LED</th><th>Status</th></tr>
+        <tr><td><span class="dot d-grn"></span>Grön Fast</td><td><strong>100% Fulladdad</strong> (Underhåll / Klar)</td></tr>
+        <tr><td><span class="dot d-grn"></span>Grön Dubbelblink</td><td>Kontakt <strong>0V Säker</strong> — Väntar på batteri</td></tr>
+        <tr><td><span class="dot d-yel"></span>Gul Blinkande</td><td><strong>Snabbladdning</strong> (&lt;80%) / R_i-test</td></tr>
+        <tr><td><span class="dot d-yel"></span>Gul Fast</td><td><strong>Slutladdning</strong> (80–99%)</td></tr>
+        <tr><td><span class="dot d-red"></span>Röd Snabbblink</td><td><strong>Fel / Skydd</strong> (Starta om brytare)</td></tr>
+      </table>
+
+      <h2>Daglig Användning i Taxi</h2>
+      <ul>
+        <li>Strömbrytaren kan vara på — laddar automatiskt vid körning.</li>
+        <li><strong>Dra ur kontakten</strong> vid användning (utgången blir 0V säker).</li>
+        <li><strong>Sätt tillbaka kontakten</strong> efteråt — startar automatiskt utan gnista.</li>
+        <li>Endast <strong>12V fordon</strong>. Utgångssäkring: <strong>8A snabb glassäkring</strong>.</li>
+      </ul>
+
+      <h2>Bluetooth-App (Batterihälsa / SoH)</h2>
+      <div>Android: <strong>Chrome</strong> • iPhone: <strong>Bluefy</strong> (App Store)</div>
+      <span class="url">https://otosun46.github.io/liftkar-smart-charger/app/</span>
+    </div>
+  </div>
+
+  <!-- 1:1 KUTU KAPAĞI ETİKET ŞABLONU (120 x 70 mm) -->
+  <div class="cut-note">▼ Kradex ZP150.100.45 Kutu Kapağı Üst Etiket Taslağı (1:1 — 120 × 70 mm) ▼</div>
+
+  <div class="lid-label">
+    <div class="lid-top">
+      <div>
+        <div class="lid-logo">⏻ OTOSUN</div>
+        <div style="font-size:7.5pt; letter-spacing:1.2px; color:#333;">SMART MOBILITY POWER</div>
+      </div>
+      <div class="lid-model">
+        SC-24 PRO<br/>
+        <span style="font-size:7.5pt; font-weight:400;">Smart Charger &amp; Analyzer</span>
+      </div>
+    </div>
+
+    <div class="lid-specs">
+      <span><strong>IN:</strong> 12V DC (11–16V)</span>
+      <span><strong>OUT:</strong> 12V / 24V (Max 2.5A)</span>
+      <span><strong>FUSE:</strong> 8A Fast (5×20)</span>
+      <span><strong>BLE:</strong> JDY-23</span>
+    </div>
+
+    <div class="lid-leds">
+      <div class="lid-led-box">
+        <strong>● RED / RÖD</strong>
+        Fault / Fel<br/>Protection Stop
+      </div>
+      <div class="lid-led-box">
+        <strong>● YELLOW / GUL</strong>
+        Blink: Bulk &lt;80%<br/>Solid: Abs 80–99%
+      </div>
+      <div class="lid-led-box">
+        <strong>● GREEN / GRÖN</strong>
+        Solid: 100% Full<br/>Pulse: Ready (0V)
+      </div>
+    </div>
+
+    <div class="lid-foot">
+      <span>Designed &amp; Built in Sweden • NTC Temp Comp • 8MB Log</span>
+      <span><strong>otosun46.github.io/liftkar-smart-charger/app</strong></span>
+    </div>
+  </div>
+</body>
+</html>

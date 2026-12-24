@@ -54,9 +54,12 @@
 ---
 
 ## 3. Final KiCad Anakartta Fabrika SMD Dizgi Adayları (JLCPCB/PCBWay)
-- `2×` `LM74700-Q1` (`SOT-23-6`) + `2×` `60V <10mΩ` N-MOSFET (`TO-252`) — Native İdeal Diyotlar (`3.2V–65V`)
-- `1×` `INA240A3` (`SOIC-8`) + `2×` `10 mΩ 2512 %1` paralel (`5 mΩ` gerçek Kelvin yol)
-- `0805` `%1` dirençler + `0805 X7R` kondansatörler + `1N4148` SMD (`PB8` kademe diyodu) + `2N7002` (Buzzer sürücü)
+- **Kart Üstü 3 Ana Modül:** `STM32F411 Black Pill` (`2×20p` soketli), `LTC3780` (`4 mm` M3 ayaklı + termal ped), **`JDY-23` çıplak yarım-delikli SMD (`20×15 mm`, doğrudan `3.3V`, anten altı `6.5 mm` bakır keepout!)** *(+ `TI TPS5430` 5V modülü veya native SMT)*
+- **Fabrika SMD Dizgi (PCBA):**
+  - `2×` `LM74700-Q1` (`SOT-23-6`) + `2×` `60V <10mΩ` N-MOSFET (`TO-252`) — Native Otomotiv İdeal Diyotlar (`3.2V–65V`)
+  - `1×` `INA240A3` (`SOIC-8`) + `2×` `10 mΩ 2512 %1` paralel (`5 mΩ` gerçek Kelvin yol)
+  - `0805` `%1` dirençler + `0805 X7R` kondansatörler + `1N4148` SMD (`PB8` kademe diyodu) + `2N7002` (Buzzer sürücü)
+- **Evde Elle Lehimlenecek Delikli (THT) Parçalar:** `1.5KE18A`, `P600S`, `SK-PTF/50` sigorta yuvası, `47µF 35V` elektrolitikler, `2×20p` soketler, `SW_IN/OUT` & `12V/XT60` kablo pedleri, NTC/LED/Buton soketleri
 
 ---
 
