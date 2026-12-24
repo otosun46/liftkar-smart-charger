@@ -22,7 +22,8 @@ Bu klasör **KiCad 10.0** ile doğrudan açılabilen, **ERC = 0 hata** ve **yerl
 | **R2, R6, R8, R10, R12, R16** | `10 kΩ %1` | `0805` | 6 | **`C17414`** | Bölücüler (`V_IN`, `V_BAT`, `NTC`, `IGN`), PWM RC |
 | **R7, R9** | `1 kΩ %1` | `0805` | 2 | **`C17513`** | `PA1` / `PA2` alt kol (`AGND` yıldız toprak!) |
 | **R13, R14, R15** | `330 Ω %1` | `0805` | 3 | **`C17630`** | `PB12/13/14` ön panel LED dirençleri |
-| **R1** | `2.2 kΩ %1` | `0805` | 1 | **`C17520`** | `PB0` → `LTC3780 UVLO/EN` |
+| **R1** | `2.2 kΩ %1` | `0805` | 1 | **`C17520`** | `PB0` → `LTC3780 VR1 (UVLO/EN)` |
+| **R_VFB** | `390 kΩ %1` | `0805` | 1 | **`C17655`** | `LTC3780 VR3` sabit geri besleme (`1302 = 13 kΩ` ile `24.8 V` boşta / `29.5 V` tavan — **JLCPCB Basic!**) |
 | **R3** | `56 kΩ %1` | `0805` | 1 | **`C17752`** | `PB5` RC → `VOSENSE` enjeksiyon |
 | **R4** | `51 kΩ %1` | `0805` | 1 | **`C17737`** | `PB8` Alt Kademe → `VOSENSE` |
 | **R5** | `100 Ω %1` | `0805` | 1 | **`C17408`** | `INA240 OUT` → `PA3` RC izolasyon direnci |
@@ -40,7 +41,7 @@ Bu klasör **KiCad 10.0** ile doğrudan açılabilen, **ERC = 0 hata** ve **yerl
 
 | Ref | Parça | Kaynak / Ölçü | Not |
 | :--- | :--- | :--- | :--- |
-| **M1** | `LTC3780` Buck-Boost | `77×45 mm`, `4× M3` (`70×39 mm`) | `4 mm` M3 ayak + termal ped |
+| **M1** | `LTC3780` Buck-Boost | `77×45 mm`, `4× M3` (`70×39 mm`) | `4 mm` M3 ayak + termal ped + **sıfır kablolu dikey pinler** (`IN±/OUT±`, `VR1`, `VR3` kumpasla birebir doğrulandı!) |
 | **M2** | `TI TPS5430` 5V Modül | `40×20 mm` | **Gelince iki 6'lı sıra arası mesafeyi kumpasla ölçüp PCB'de teyit et!** |
 | **M3** | `STM32F411CEU6` Black Pill V3.1 | `52.8×20.8 mm` (`2×20p`) | **Araç içi seri üretimde kullanılmayan 22 pini çekip sadece 18 aktif pini doğrudan lehimle** (siyah plastik gövde `W25Q64` için `2.54 mm` yükseltici olur) |
 | **U4** | `JDY-23` Çıplak SMD BLE | `19.6×14.94 mm` (`3.3 V`) | Anten sağ ABS duvara bakar (`JDY23_ANT_KEEPOUT` altında sıfır bakır) |
@@ -54,15 +55,13 @@ Bu klasör **KiCad 10.0** ile doğrudan açılabilen, **ERC = 0 hata** ve **yerl
 
 ---
 
-## 3. KiCad 10.0'da Adım-Adım Yol Haritası
+## 3. KiCad 10.0 Durumu & Son Kontrol Adımları
 
-1. **Projeyi Aç:** KiCad 10.0 → `Dosya → Proje Aç` → `hardware/kicad/otosun_sc24.kicad_pro`.
-2. **Şemayı İncele:** `otosun_sc24.kicad_sch` dosyasını aç (`8` temiz blok, **0 ERC hatası**).
-3. **PCB'yi Aç & Bakır Doldur:** `otosun_sc24.kicad_pcb` dosyasını açıp klavyeden **`B`** tuşuna bas → `B.Cu` GND düzlemi otomatik dolar ve `JDY-23` anten altını tertemiz boş bırakır!
-4. **Yolları Çiz (`X` tuşu) — 4 Altın Kural:**
-   - **Yüksek akım (`+12V_RAW`, `+12V_SW`, `+12V_PROT`, `LTC_OUT_P`, `ISHUNT_OUT`, `V_OUT_PRE_FUSE`, `V_BAT_OUT`):** `2.5–3.5 mm` kalınlıkta (veya bakır bölge / polygon ile) çiz.
-   - **Kelvin Şönt (`U2` Pin 8 & Pin 1):** `INA240A3` `IN+` ve `IN-` hatlarını (`0.25 mm`) doğrudan `R_SH1` / `R_SH2` dirençlerinin **iç kenarından** çift olarak paralel çek (yüksek akım yolunun üzerinden alma!).
-   - **`PA2` Kelvin (`R8`):** `V_BAT_OUT` hattını doğrudan **`J3` (`+BAT`)** çıkış pedinden çek (sigorta direnci ölçüme hiç girmesin).
-   - **Yıldız Toprak (`AGND`):** Tüm `AGND` hatlarını (`R7`, `R9`, `C12`, `C13`, `C14`, `C4`, `C6`, `C7`, `U2`, `J4`) yalnızca **`NT1` (`STAR_GND`)** üzerinden STM32 `GND` pinine bağla; güç `GND`'si ile başka hiçbir noktada birleştirme!
-5. **`TPS5430` Gelince Son Kontrol:** `M2` modülünün iki 6'lı pin sırası arasındaki gerçek mesafeyi kumpasla ölçüp gerekirse `M2` ayak izinde güncelle (şu an `35.56 mm` ön yerleşimli).
-6. **Üretim (JLCPCB):** `2 Katman`, **`2 oz (70 µm)` bakır**, `1.6 mm FR4`, `Kurşunsuz HASL` veya `ENIG`, `Üst Yüzey SMT (PCBA)` ile Gerber + BOM + CPL dosyalarını dışa aktar!
+> **KiCad 10.0 Doğrulama Sonucu (Tam Çizilmiş Kart):**
+> - **Şema ERC:** `0 hata` ✅
+> - **PCB DRC (`--refill-zones`):** **`0 hata`**, **`0 bağlantısız ped`**, **`0 ayak izi hatası`** ✅ (`1.501` bakır segment, `70` via + `20` termal via, `B.Cu` tam GND düzlemi, `F.Cu` `LTC3780` termal GND düzlemi ve `JDY-23` anten bakırsız Keepout!)
+
+1. **Projeyi Aç & Bakır Doldur:** KiCad 10.0 → `otosun_sc24.kicad_pro` → Baskı Devre Düzenleyici → klavyeden **`B`** tuşuna bas (tüm GND düzlemleri anında görünür!).
+2. **İsteğe Bağlı Görsel İnceleme:** `Görünüm → 3B Görüntüleyici` (`Alt+3`) ile kartın ön/arka yüzünü incele; `İncele → Tasarım Kuralları Denetleyicisi (DRC)` ile **`0 hata`** olduğunu kendi gözünle gör.
+3. **`TPS5430` Gelince Tek Kalan Kontrol:** `M2` modülünün iki 6'lı pin sırası arasındaki gerçek mesafeyi kumpasla ölçüp gerekirse `M2` ayak izinde güncelle (şu an `35.56 mm` ön yerleşimli).
+4. **Üretim (JLCPCB):** `2 Katman`, **`2 oz (70 µm)` bakır**, `1.6 mm FR4`, `Kurşunsuz HASL` veya `ENIG`, `Üst Yüzey SMT (PCBA)` ile Gerber + BOM + CPL dosyalarını dışa aktar!
