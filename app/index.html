@@ -891,12 +891,14 @@
           alert('Yeni PIN STM32 hafızasına kaydedildi!');
           addLog("< " + line);
         } else if (line === 'OK:BLENAME_ARMED') {
-          addLog("< " + line + " (Bağlantı kesilip yeni ad yazılıyor...)");
+          addLog("< " + line + " (Bağlantı kesiliyor, 6 sn bekleyin...)");
           $('bleNameInput').value = '';
+          if (bleDevice && bleDevice.gatt.connected) {
+            bleDevice.gatt.disconnect();
+          }
           setTimeout(() => {
-            if (bleDevice && bleDevice.gatt.connected) bleDevice.gatt.disconnect();
-            alert('Yeni BLE adı modüle yazılıyor (~3 saniye). Ardından "BLE Bağlan" ile yeni addan bağlanabilirsiniz!');
-          }, 250);
+            alert('Bağlantı kesildi — yeni BLE adı yazılıyor! Lütfen 6 saniye bekleyip (JDY-23 yeniden başlayınca) "BLE Bağlan" ile tekrar bağlanın.');
+          }, 300);
         } else if (line.length > 0) {
           addLog("< " + line);
         }

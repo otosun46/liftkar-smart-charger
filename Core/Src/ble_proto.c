@@ -31,6 +31,7 @@ static uint32_t s_auth_lockout_until = 0U;
 static uint8_t  s_rename_stage       = 0U;
 static uint32_t s_rename_ts          = 0U;
 static char     s_pending_ble_name[14];
+static char     s_last_at_resp[24]   = "NONE";
 
 static void split_fixed2(float val, char *sign_out, int *whole_out, int *frac_out)
 {
@@ -225,19 +226,31 @@ static void process_ble_rename(uint32_t now)
     if (s_rename_stage == 0U || s_tx_busy) {
         return;
     }
-    if (s_rename_stage == 1U && (now - s_rename_ts) >= 1800U) {
-        /* Telefon baglantiyi kestikten sonra JDY-23 AT moduna doner */
+    if (s_rename_stage == 1U && (now - s_rename_ts) >= 3500U) {
+        /* 3.5 sn bekle: Windows/Android BLE linki tamamen kopup JDY-23 AT moduna donsun */
         char at_cmd[32];
         snprintf(at_cmd, sizeof(at_cmd), "AT+NAME%s\r\n", s_pending_ble_name);
         BleProto_SendText(at_cmd);
         s_rename_ts = now;
         s_rename_stage = 2U;
-    } else if (s_rename_stage == 2U && (now - s_rename_ts) >= 450U) {
-        /* Yeni adi kalici uygula ve modulu yeniden baslat */
-        BleProto_SendText("AT+RESET\r\n");
+    } else if (s_rename_stage == 2U && (now - s_rename_ts) >= 600U) {
+        /* Ikinci gonderim (ilk paket RX tamponunda kalinti varsa garantiye alir) */
+        char at_cmd[32];
+        snprintf(at_cmd, sizeof(at_cmd), "AT+NAME%s\r\n", s_pending_ble_name);
+        BleProto_SendText(at_cmd);
         s_rename_ts = now;
         s_rename_stage = 3U;
     } else if (s_rename_stage == 3U && (now - s_rename_ts) >= 600U) {
+        /* Resmi JDY-23 reset komutu: AT+RST */
+        BleProto_SendText("AT+RST\r\n");
+        s_rename_ts = now;
+        s_rename_stage = 4U;
+    } else if (s_rename_stage == 4U && (now - s_rename_ts) >= 600U) {
+        /* Alternatif firmware uyumlulugu icin AT+RESET */
+        BleProto_SendText("AT+RESET\r\n");
+        s_rename_ts = now;
+        s_rename_stage = 5U;
+    } else if (s_rename_stage == 5U && (now - s_rename_ts) >= 800U) {
         s_rename_stage = 0U;
     }
 }
@@ -246,8 +259,13 @@ static void handle_command(const char *cmd)
 {
     uint32_t now = HAL_GetTick();
 
-    /* JDY-23 AT cevaplarini (+OK, OK, +WAKE vb.) sessizce yoksay */
-    if (cmd[0] == '\0' || cmd[0] == '+' || strcmp(cmd, "OK") == 0) {
+    /* JDY-23 AT cevaplarini (+OK, OK, +NAME=...) kaydet ve komut olarak isleme */
+    if (cmd[0] == '\0') {
+        return;
+    }
+    if (cmd[0] == '+' || strcmp(cmd, "OK") == 0) {
+        strncpy(s_last_at_resp, cmd, sizeof(s_last_at_resp) - 1U);
+        s_last_at_resp[sizeof(s_last_at_resp) - 1U] = '\0';
         return;
     }
 
@@ -289,11 +307,12 @@ static void handle_command(const char *cmd)
     }
     if (strcmp(cmd, "INFO") == 0) {
         const SpiFlashInfo_t *fi = SpiFlash_GetInfo();
-        char msg[180];
+        char msg[200];
         snprintf(msg, sizeof(msg),
-                 "INFO:OTOSUN_SC24_V3.1 DUAL_RNG+NTC+TRANSIT+PSU+CUST+PIN SPIF=%uMB(%lu)\n",
+                 "INFO:OTOSUN_SC24_V3.1 DUAL_RNG+NTC+TRANSIT+PSU+CUST+PIN SPIF=%uMB(%lu) AT=%s\n",
                  fi->present ? (unsigned int)fi->size_mb : 0U,
-                 fi->present ? (unsigned long)fi->log_count : 0UL);
+                 fi->present ? (unsigned long)fi->log_count : 0UL,
+                 s_last_at_resp);
         BleProto_SendText(msg);
         return;
     }
