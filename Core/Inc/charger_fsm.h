@@ -117,6 +117,8 @@ bool ChargerFsm_CmdStartWakeup(WakeTarget_t tgt);
 bool ChargerFsm_CmdCalCable(void);
 bool ChargerFsm_CmdSetCableMohm(uint16_t mohm);
 void ChargerFsm_CmdSetMute(bool mute);
+uint32_t ChargerFsm_GetBlePin(void);
+bool ChargerFsm_CmdSetBlePin(uint32_t pin);
 bool ChargerFsm_CmdManualPwm(float duty_pct);
 bool ChargerFsm_CmdManualRange(bool low_range);
 void ChargerFsm_CmdManualPwmOff(void);

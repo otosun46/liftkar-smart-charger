@@ -17,6 +17,11 @@ typedef struct {
     uint16_t v_ov_mv;      /* Asiri voltaj kesme (mV), orn 15000 */
 } CustomProfileData_t;
 
+/* BLE PIN guvenlik sabitleri */
+#define BLE_DEFAULT_PIN  2424U
+#define BLE_PIN_MIN      1000U
+#define BLE_PIN_MAX      999999U
+
 /* 80-byte hizali kalici ayar + saglik + ozel profil kaydi (Sector 7) */
 typedef struct {
     uint32_t magic;                             /* 0x4C4B4333 ("LKC3") */
@@ -31,7 +36,7 @@ typedef struct {
     uint8_t  last_soh_pct[PROFILE_COUNT];       /* Her profil icin son SoH (0..100, 255=yok) */
     uint16_t session_count;                     /* Toplam tamamlanan sarj sayisi */
     CustomProfileData_t custom[2];              /* P4 (custom[0]) ve P5 (custom[1]) */
-    uint32_t reserved1;
+    uint32_t ble_pin;                           /* 4-6 haneli BLE PIN (1000..999999, 0->2424) */
     uint32_t reserved2;
     uint32_t crc;                               /* FNV-1a butunluk kontrolu */
 } StoredSettings_t;

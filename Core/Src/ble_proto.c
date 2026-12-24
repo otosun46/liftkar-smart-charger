@@ -5,8 +5,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#define BLE_RX_LINE_MAX     96U
-#define BLE_TX_BUF_MAX      300U
+#define BLE_RX_LINE_MAX      96U
+#define BLE_TX_BUF_MAX       300U
+#define BLE_AUTH_TIMEOUT_MS  600000U  /* 10 dk islemsiz kalinca otomatik kilitle */
+#define BLE_AUTH_LOCKOUT_MS  60000U   /* 5 yanlis PIN -> 60 sn kilitlenme */
+#define BLE_AUTH_MAX_FAILS   5U
 
 static UART_HandleTypeDef *s_huart = NULL;
 static uint8_t s_rx_byte = 0;
@@ -17,6 +20,17 @@ static volatile bool     s_line_ready = false;
 
 static char          s_tx_buf[BLE_TX_BUF_MAX];
 static volatile bool s_tx_busy = false;
+
+/* BLE PIN guvenlik durumu (Salt-okunur koruma) */
+static bool     s_auth_unlocked      = false;
+static uint32_t s_auth_last_ms       = 0U;
+static uint8_t  s_auth_fails         = 0U;
+static uint32_t s_auth_lockout_until = 0U;
+
+/* JDY-23 AT+NAME otomatik yeniden adlandirma durum makinesi */
+static uint8_t  s_rename_stage       = 0U;
+static uint32_t s_rename_ts          = 0U;
+static char     s_pending_ble_name[14];
 
 static void split_fixed2(float val, char *sign_out, int *whole_out, int *frac_out)
 {
@@ -50,6 +64,12 @@ void BleProto_Init(UART_HandleTypeDef *huart)
     s_rx_idx = 0;
     s_line_ready = false;
     s_tx_busy = false;
+    s_auth_unlocked = false;
+    s_auth_last_ms = 0U;
+    s_auth_fails = 0U;
+    s_auth_lockout_until = 0U;
+    s_rename_stage = 0U;
+    s_pending_ble_name[0] = '\0';
     if (s_huart != NULL) {
         HAL_UART_Receive_IT(s_huart, &s_rx_byte, 1U);
     }
@@ -166,9 +186,194 @@ static void handle_cust_cmd(const char *args)
     }
 }
 
+static bool parse_pin_digits(const char *s, uint32_t *out)
+{
+    uint32_t val = 0U;
+    size_t len = 0U;
+    while (s[len] != '\0') {
+        if (s[len] < '0' || s[len] > '9' || len >= 6U) {
+            return false;
+        }
+        val = (val * 10U) + (uint32_t)(s[len] - '0');
+        len++;
+    }
+    if (len < 4U || val < BLE_PIN_MIN || val > BLE_PIN_MAX) {
+        return false;
+    }
+    *out = val;
+    return true;
+}
+
+static bool is_valid_ble_name(const char *s)
+{
+    size_t len = strlen(s);
+    if (len < 2U || len > 12U) {
+        return false;
+    }
+    for (size_t i = 0; i < len; i++) {
+        char c = s[i];
+        bool ok = (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+        if (!ok) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void process_ble_rename(uint32_t now)
+{
+    if (s_rename_stage == 0U || s_tx_busy) {
+        return;
+    }
+    if (s_rename_stage == 1U && (now - s_rename_ts) >= 1800U) {
+        /* Telefon baglantiyi kestikten sonra JDY-23 AT moduna doner */
+        char at_cmd[32];
+        snprintf(at_cmd, sizeof(at_cmd), "AT+NAME%s\r\n", s_pending_ble_name);
+        BleProto_SendText(at_cmd);
+        s_rename_ts = now;
+        s_rename_stage = 2U;
+    } else if (s_rename_stage == 2U && (now - s_rename_ts) >= 450U) {
+        /* Yeni adi kalici uygula ve modulu yeniden baslat */
+        BleProto_SendText("AT+RESET\r\n");
+        s_rename_ts = now;
+        s_rename_stage = 3U;
+    } else if (s_rename_stage == 3U && (now - s_rename_ts) >= 600U) {
+        s_rename_stage = 0U;
+    }
+}
+
 static void handle_command(const char *cmd)
 {
-    if (strcmp(cmd, "START") == 0) {
+    uint32_t now = HAL_GetTick();
+
+    /* JDY-23 AT cevaplarini (+OK, OK, +WAKE vb.) sessizce yoksay */
+    if (cmd[0] == '\0' || cmd[0] == '+' || strcmp(cmd, "OK") == 0) {
+        return;
+    }
+
+    /* --- 1. Kimlik Dogrulama ve Kilit Komutlari (Her zaman acik) --- */
+    if (strncmp(cmd, "AUTH=", 5) == 0) {
+        if (s_auth_lockout_until != 0U && (int32_t)(now - s_auth_lockout_until) < 0) {
+            BleProto_SendText("ERR:PIN_LOCKOUT_60S\n");
+            return;
+        }
+        s_auth_lockout_until = 0U;
+        uint32_t entered = 0U;
+        if (parse_pin_digits(cmd + 5, &entered) && entered == ChargerFsm_GetBlePin()) {
+            s_auth_unlocked = true;
+            s_auth_fails = 0U;
+            s_auth_last_ms = now;
+            BleProto_SendText("OK:AUTH\n");
+        } else {
+            s_auth_fails++;
+            if (s_auth_fails >= BLE_AUTH_MAX_FAILS) {
+                s_auth_fails = 0U;
+                s_auth_lockout_until = now + BLE_AUTH_LOCKOUT_MS;
+                BleProto_SendText("ERR:PIN_LOCKOUT_60S\n");
+            } else {
+                BleProto_SendText("ERR:BAD_PIN\n");
+            }
+        }
+        return;
+    }
+    if (strcmp(cmd, "LOCK") == 0) {
+        s_auth_unlocked = false;
+        BleProto_SendText("OK:LOCKED\n");
+        return;
+    }
+
+    /* --- 2. Salt-Okunur (Read-Only) Sorgular (Kilitsiz calisir) --- */
+    if (strcmp(cmd, "PING") == 0) {
+        BleProto_SendText("PONG\n");
+        return;
+    }
+    if (strcmp(cmd, "INFO") == 0) {
+        const SpiFlashInfo_t *fi = SpiFlash_GetInfo();
+        char msg[180];
+        snprintf(msg, sizeof(msg),
+                 "INFO:OTOSUN_SC24_V3.1 DUAL_RNG+NTC+TRANSIT+PSU+CUST+PIN SPIF=%uMB(%lu)\n",
+                 fi->present ? (unsigned int)fi->size_mb : 0U,
+                 fi->present ? (unsigned long)fi->log_count : 0UL);
+        BleProto_SendText(msg);
+        return;
+    }
+    if (strcmp(cmd, "GETCUST") == 0) {
+        const CustomProfileData_t *c0 = ChargerFsm_GetCustomProfile(0U);
+        const CustomProfileData_t *c1 = ChargerFsm_GetCustomProfile(1U);
+        char msg[160];
+        snprintf(msg, sizeof(msg),
+                 "CUST0:%u,%u,%u,%u,%u,%u,%u,%u|CUST1:%u,%u,%u,%u,%u,%u,%u,%u\n",
+                 c0->chemistry, c0->v_abs_mv, c0->v_float_mv, c0->i_default_ma,
+                 c0->i_tail_ma, c0->v_min_det_mv, c0->v_ov_mv, c0->capacity_ah,
+                 c1->chemistry, c1->v_abs_mv, c1->v_float_mv, c1->i_default_ma,
+                 c1->i_tail_ma, c1->v_min_det_mv, c1->v_ov_mv, c1->capacity_ah);
+        BleProto_SendText(msg);
+        return;
+    }
+    if (strcmp(cmd, "FLASHINFO") == 0) {
+        const SpiFlashInfo_t *fi = SpiFlash_GetInfo();
+        char msg[120];
+        if (fi->present) {
+            snprintf(msg, sizeof(msg), "SPIF:OK,ID=%02X%02X%02X,MB=%u,LOGS=%lu\n",
+                     fi->mfr_id, fi->mem_type, fi->cap_id,
+                     (unsigned int)fi->size_mb, (unsigned long)fi->log_count);
+        } else {
+            snprintf(msg, sizeof(msg), "SPIF:NONE\n");
+        }
+        BleProto_SendText(msg);
+        return;
+    }
+    if (strcmp(cmd, "LOGS") == 0) {
+        const SpiFlashInfo_t *fi = SpiFlash_GetInfo();
+        if (!fi->present || fi->log_count == 0U) {
+            BleProto_SendText("LOGS:EMPTY\n");
+        } else {
+            char msg[260];
+            int pos = snprintf(msg, sizeof(msg), "LOGS:");
+            uint32_t show = (fi->log_count < 4U) ? fi->log_count : 4U;
+            for (uint32_t i = 0; i < show && pos < 210; i++) {
+                SpiLogRecord_t r;
+                if (SpiFlash_ReadLog(i, &r)) {
+                    pos += snprintf(msg + pos, sizeof(msg) - (size_t)pos,
+                                    "[#%lu P%u R=%u SOH=%u OCV=%u mAh=%u]%s",
+                                    (unsigned long)r.seq, (unsigned int)r.profile_id,
+                                    (unsigned int)r.r_int_mohm, (unsigned int)r.soh_pct,
+                                    (unsigned int)r.v_ocv_mv, (unsigned int)r.charged_mah,
+                                    (i + 1U < show) ? " " : "");
+                }
+            }
+            snprintf(msg + pos, sizeof(msg) - (size_t)pos, "\n");
+            BleProto_SendText(msg);
+        }
+        return;
+    }
+
+    /* --- 3. Kontrol / Ayar Komutlari (PIN Kilidi Acik Olmali!) --- */
+    if (!s_auth_unlocked) {
+        BleProto_SendText("ERR:LOCKED\n");
+        return;
+    }
+    s_auth_last_ms = now;
+
+    if (strncmp(cmd, "SETPIN=", 7) == 0) {
+        uint32_t npin = 0U;
+        if (parse_pin_digits(cmd + 7, &npin) && ChargerFsm_CmdSetBlePin(npin)) {
+            BleProto_SendText("OK:SETPIN\n");
+        } else {
+            BleProto_SendText("ERR:PIN_4_6_DIGITS\n");
+        }
+    } else if (strncmp(cmd, "BLENAME=", 8) == 0) {
+        if (is_valid_ble_name(cmd + 8)) {
+            strncpy(s_pending_ble_name, cmd + 8, sizeof(s_pending_ble_name) - 1U);
+            s_pending_ble_name[sizeof(s_pending_ble_name) - 1U] = '\0';
+            s_auth_unlocked = false;
+            s_rename_ts = now;
+            s_rename_stage = 1U;
+            BleProto_SendText("OK:BLENAME_ARMED\n");
+        } else {
+            BleProto_SendText("ERR:BLENAME_2_12_ALNUM\n");
+        }
+    } else if (strcmp(cmd, "START") == 0) {
         ChargerFsm_CmdStart();
         BleProto_SendText("OK:START\n");
     } else if (strcmp(cmd, "STOP") == 0) {
@@ -199,17 +404,6 @@ static void handle_command(const char *cmd)
         }
     } else if (strncmp(cmd, "CUST=", 5) == 0) {
         handle_cust_cmd(cmd + 5);
-    } else if (strcmp(cmd, "GETCUST") == 0) {
-        const CustomProfileData_t *c0 = ChargerFsm_GetCustomProfile(0U);
-        const CustomProfileData_t *c1 = ChargerFsm_GetCustomProfile(1U);
-        char msg[160];
-        snprintf(msg, sizeof(msg),
-                 "CUST0:%u,%u,%u,%u,%u,%u,%u,%u|CUST1:%u,%u,%u,%u,%u,%u,%u,%u\n",
-                 c0->chemistry, c0->v_abs_mv, c0->v_float_mv, c0->i_default_ma,
-                 c0->i_tail_ma, c0->v_min_det_mv, c0->v_ov_mv, c0->capacity_ah,
-                 c1->chemistry, c1->v_abs_mv, c1->v_float_mv, c1->i_default_ma,
-                 c1->i_tail_ma, c1->v_min_det_mv, c1->v_ov_mv, c1->capacity_ah);
-        BleProto_SendText(msg);
     } else if (strncmp(cmd, "ISET=", 5) == 0) {
         float amps = parse_simple_float(cmd + 5);
         if (ChargerFsm_CmdSetCurrent(amps)) {
@@ -280,56 +474,23 @@ static void handle_command(const char *cmd)
     } else if (strcmp(cmd, "RANGE=1") == 0) {
         if (ChargerFsm_CmdManualRange(true)) BleProto_SendText("OK:RANGE=LOW\n");
         else BleProto_SendText("ERR:MAN_PWM_ONLY\n");
-    } else if (strcmp(cmd, "FLASHINFO") == 0) {
-        const SpiFlashInfo_t *fi = SpiFlash_GetInfo();
-        char msg[120];
-        if (fi->present) {
-            snprintf(msg, sizeof(msg), "SPIF:OK,ID=%02X%02X%02X,MB=%u,LOGS=%lu\n",
-                     fi->mfr_id, fi->mem_type, fi->cap_id,
-                     (unsigned int)fi->size_mb, (unsigned long)fi->log_count);
-        } else {
-            snprintf(msg, sizeof(msg), "SPIF:NONE\n");
-        }
-        BleProto_SendText(msg);
-    } else if (strcmp(cmd, "LOGS") == 0) {
-        const SpiFlashInfo_t *fi = SpiFlash_GetInfo();
-        if (!fi->present || fi->log_count == 0U) {
-            BleProto_SendText("LOGS:EMPTY\n");
-        } else {
-            char msg[260];
-            int pos = snprintf(msg, sizeof(msg), "LOGS:");
-            uint32_t show = (fi->log_count < 4U) ? fi->log_count : 4U;
-            for (uint32_t i = 0; i < show && pos < 210; i++) {
-                SpiLogRecord_t r;
-                if (SpiFlash_ReadLog(i, &r)) {
-                    pos += snprintf(msg + pos, sizeof(msg) - (size_t)pos,
-                                    "[#%lu P%u R=%u SOH=%u OCV=%u mAh=%u]%s",
-                                    (unsigned long)r.seq, (unsigned int)r.profile_id,
-                                    (unsigned int)r.r_int_mohm, (unsigned int)r.soh_pct,
-                                    (unsigned int)r.v_ocv_mv, (unsigned int)r.charged_mah,
-                                    (i + 1U < show) ? " " : "");
-                }
-            }
-            snprintf(msg + pos, sizeof(msg) - (size_t)pos, "\n");
-            BleProto_SendText(msg);
-        }
-    } else if (strcmp(cmd, "PING") == 0) {
-        BleProto_SendText("PONG\n");
-    } else if (strcmp(cmd, "INFO") == 0) {
-        const SpiFlashInfo_t *fi = SpiFlash_GetInfo();
-        char msg[180];
-        snprintf(msg, sizeof(msg),
-                 "INFO:LIFTKAR_SMART_CHG_V3 DUAL_RNG+NTC+TRANSIT+PSU+CUST SPIF=%uMB(%lu)\n",
-                 fi->present ? (unsigned int)fi->size_mb : 0U,
-                 fi->present ? (unsigned long)fi->log_count : 0UL);
-        BleProto_SendText(msg);
-    } else if (cmd[0] != '\0') {
+    } else {
         BleProto_SendText("ERR:UNKNOWN_CMD\n");
     }
 }
 
 void BleProto_PollCommands(void)
 {
+    uint32_t now = HAL_GetTick();
+
+    /* 10 dk komut gelmezse oturumu otomatik kilitle */
+    if (s_auth_unlocked && (now - s_auth_last_ms) >= BLE_AUTH_TIMEOUT_MS) {
+        s_auth_unlocked = false;
+    }
+
+    /* Bekleyen JDY-23 AT+NAME / AT+RESET adimini yurut */
+    process_ble_rename(now);
+
     if (!s_line_ready) {
         return;
     }
@@ -352,7 +513,7 @@ void BleProto_PollCommands(void)
 
 void BleProto_SendTelemetry(const AdcMeasurements_t *m, const ChargerStatus_t *st)
 {
-    if (s_huart == NULL || s_tx_busy) {
+    if (s_huart == NULL || s_tx_busy || s_rename_stage != 0U) {
         return;
     }
     char s_vin, s_vb, s_ib, s_ah, s_tmp, s_ntc, s_pwm, s_it, s_vt, s_ocv;
@@ -388,7 +549,7 @@ void BleProto_SendTelemetry(const AdcMeasurements_t *m, const ChargerStatus_t *s
         s_tx_buf, sizeof(s_tx_buf),
         "T:VIN=%s%d.%02d,VB=%s%d.%02d,IB=%s%d.%02d,AH=%d.%02d,TMP=%s%d.%01d,NTC=%s,"
         "PWM=%d.%01d,RNG=%u,IT=%d.%02d,VT=%d.%02d,SEC=%lu,ST=%s,BAT=%s,MOD=%s,ERR=%s,"
-        "P=%d,SOH=%d,SOC=%u,RM=%u,OCV=%s%d.%02d,DG=%s,CNT=%u,RC=%u,MT=%u,SF=%u\n",
+        "P=%d,SOH=%d,SOC=%u,RM=%u,OCV=%s%d.%02d,DG=%s,CNT=%u,RC=%u,MT=%u,SF=%u,LK=%u\n",
         (s_vin ? "-" : ""), w_vin, f_vin,
         (s_vb  ? "-" : ""), w_vb,  f_vb,
         (s_ib  ? "-" : ""), w_ib,  f_ib,
@@ -413,7 +574,8 @@ void BleProto_SendTelemetry(const AdcMeasurements_t *m, const ChargerStatus_t *s
         (unsigned int)st->session_count,
         (unsigned int)st->r_cable_mohm,
         st->buzzer_mute ? 1U : 0U,
-        fi->present ? (unsigned int)fi->size_mb : 0U
+        fi->present ? (unsigned int)fi->size_mb : 0U,
+        s_auth_unlocked ? 0U : 1U
     );
 
     if (len > 0) {

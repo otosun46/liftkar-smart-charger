@@ -3,6 +3,7 @@
 static bool     s_btn_prev = false;
 static uint32_t s_btn_down_ms = 0;
 static bool     s_long_handled = false;
+static bool     s_pin_reset_handled = false;
 
 /* Non-blocking buzzer durum degiskenleri */
 static BuzzerEvent_t s_buzz_ev = BUZZ_NONE;
@@ -175,17 +176,23 @@ void LedUi_Update(uint32_t now_ms, const ChargerStatus_t *st)
     }
     set_leds(red, yel, grn);
 
-    /* --- 4. PA0 KEY Butonu (Kisa: Baslat/Durdur/Reset, Uzun 2.5sn: Mod degistir) --- */
+    /* --- 4. PA0 KEY Butonu (Kisa: Baslat/Durdur/Reset, 2.5sn: Mod, 8sn: PIN -> 2424) --- */
     bool pressed = (HAL_GPIO_ReadPin(CHG_BTN_PORT, CHG_BTN_PIN) == GPIO_PIN_RESET);
 
     if (pressed && !s_btn_prev) {
         s_btn_down_ms = now_ms;
         s_long_handled = false;
+        s_pin_reset_handled = false;
     } else if (pressed && s_btn_prev) {
         if (!s_long_handled && (now_ms - s_btn_down_ms) >= 2500U) {
             s_long_handled = true;
             ChargerFsm_CmdToggleMode();
             LedUi_Beep(BUZZ_OK);
+        }
+        if (!s_pin_reset_handled && (now_ms - s_btn_down_ms) >= 8000U) {
+            s_pin_reset_handled = true;
+            ChargerFsm_CmdSetBlePin(BLE_DEFAULT_PIN);
+            LedUi_Beep(BUZZ_DONE);
         }
     } else if (!pressed && s_btn_prev) {
         if (!s_long_handled && (now_ms - s_btn_down_ms) >= 40U) {

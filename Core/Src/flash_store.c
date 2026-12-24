@@ -247,6 +247,7 @@ void FlashStore_SetDefaults(StoredSettings_t *out)
     out->custom[1].i_tail_ma    = 150U;
     out->custom[1].v_min_det_mv = 18000U;
     out->custom[1].v_ov_mv      = 29800U;
+    out->ble_pin                = BLE_DEFAULT_PIN;
 
     out->crc = calc_checksum(out);
 }
@@ -287,6 +288,9 @@ void FlashStore_Init(StoredSettings_t *out)
     }
     if (out->r_cable_mohm > 500U) {
         out->r_cable_mohm = DEFAULT_CABLE_MOHM;
+    }
+    if (out->ble_pin < BLE_PIN_MIN || out->ble_pin > BLE_PIN_MAX) {
+        out->ble_pin = BLE_DEFAULT_PIN;
     }
 
     /* Kayitli ozel profilleri yukle */

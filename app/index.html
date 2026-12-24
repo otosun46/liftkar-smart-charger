@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0b1120" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <title>Liftkar Akıllı Şarj V3</title>
+  <title>OTOSUN SmartCharge V3.1</title>
   <style>
     :root {
       --bg: #0b1120;
@@ -148,10 +148,25 @@
       <div class="sub" id="connInfo">JDY-23 BLE Bağlı Değil</div>
     </div>
     <div style="display:flex; gap:6px; align-items:center;">
+      <button class="btn btn-icon" id="btnLock" disabled title="PIN Kilidi" onclick="toggleLock()">🔒</button>
       <button class="btn btn-icon" id="btnMute" disabled title="Buzzer Sesi" onclick="toggleMute()">🔊</button>
       <button class="btn btn-connect" id="btnConnect">BLE Bağlan</button>
     </div>
   </header>
+
+  <div id="lockBanner" style="display:none; background:rgba(245,158,11,0.13); border:1px solid #f59e0b; color:#fef3c7; border-radius:12px; padding:10px 12px; margin-bottom:10px; font-size:0.8rem;">
+    <div style="font-weight:700; margin-bottom:6px;">🔒 Salt Okunur Mod — Komut vermek için PIN girin</div>
+    <div style="display:flex; gap:6px; align-items:center;">
+      <input type="password" inputmode="numeric" maxlength="6" id="pinInput" placeholder="PIN (varsayılan: 2424)" onkeydown="if(event.key==='Enter')submitPin()" style="flex:1; background:#0b1120; border:1px solid var(--card-border); color:#fff; border-radius:8px; padding:7px 10px; font-size:0.88rem;" />
+      <button class="btn btn-connect" style="padding:7px 12px;" onclick="submitPin()">Aç</button>
+    </div>
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
+      <label style="display:flex; align-items:center; gap:5px; font-size:0.74rem; color:#cbd5e1; cursor:pointer;">
+        <input type="checkbox" id="pinRemember" checked /> Bu telefonda hatırla (oto-aç)
+      </label>
+      <span id="pinMsg" style="font-size:0.74rem; color:#fca5a5;"></span>
+    </div>
+  </div>
 
   <div id="iosHint" style="display:none; background:rgba(56,189,248,0.14); border:1px solid #38bdf8; color:#e0f2fe; border-radius:12px; padding:10px 13px; margin-bottom:10px; font-size:0.8rem; line-height:1.4;">
     <strong>Web Bluetooth desteklenmiyor (iPhone / Safari):</strong><br/>
@@ -424,6 +439,20 @@
       </div>
       <button class="btn btn-connect" style="width:100%; margin-top:10px;" id="btnSaveCust" disabled onclick="saveCustomProfile()">Profili STM32 Flash'a Kaydet</button>
     </div>
+
+    <div class="card card-full">
+      <div class="label" style="color:var(--yellow);">Güvenlik (PIN) &amp; Cihaz BLE Adı</div>
+      <div class="note"><strong>BLE Adı:</strong> 2–12 karakter (harf, rakam, <code>-</code> veya <code>_</code>). Kaydedince bağlantı ~3 sn kesilir, modül yeni adıyla yeniden başlar.</div>
+      <div class="cmd-row" style="margin-top:7px;">
+        <input type="text" id="bleNameInput" maxlength="12" placeholder="örn: OTOSUN-01 veya OT-T14" style="text-transform:uppercase;" />
+        <button class="btn btn-connect" style="flex:0.65; font-size:0.78rem;" id="btnBleRename" disabled onclick="changeBleName()">BLE Adı Değiştir</button>
+      </div>
+      <div class="note" style="margin-top:10px;"><strong>PIN Kilidi (4–6 rakam):</strong> Şifresiz bağlananlar yalnızca verileri görür, komut veremez. Unutulursa karttaki <strong>KEY (PA0)</strong> butonuna 8 sn basılı tutarak <code>2424</code>'e sıfırlanır.</div>
+      <div class="cmd-row" style="margin-top:7px;">
+        <input type="password" inputmode="numeric" maxlength="6" id="newPinInput" placeholder="Yeni PIN (4–6 rakam)" />
+        <button class="btn btn-warn" style="flex:0.65; font-size:0.78rem;" id="btnPinChange" disabled onclick="changeDevicePin()">PIN'i Kaydet</button>
+      </div>
+    </div>
   </div>
 
   <!-- SERVİS & TERMİNAL -->
@@ -488,6 +517,9 @@
     let draggingSlider = false;
     let lastTel = {};
     let isMuted = false;
+    let isConnected = false;
+    let isLocked = true;
+    let pendingNewPin = null;
     let custCache = [
       { chem:1, vabs:14.40, vflt:0.00, idef:2.00, itail:0.15, vmin:9.00, vov:15.00, cap:10 },
       { chem:1, vabs:29.10, vflt:0.00, idef:1.50, itail:0.15, vmin:18.00, vov:29.80, cap:10 }
@@ -511,19 +543,81 @@
       box.scrollTop = box.scrollHeight;
     }
 
-    function setConnected(ok) {
-      $('btnConnect').textContent = ok ? 'Kes' : 'BLE Bağlan';
-      $('btnConnect').className = ok ? 'btn btn-disconnect' : 'btn btn-connect';
-      $('connInfo').textContent = ok ? `Bağlı: ${bleDevice.name || 'JDY-23'}` : 'JDY-23 BLE Bağlı Değil';
+    function updateControlsEnabled() {
+      const canControl = isConnected && !isLocked;
       ['btnStart', 'btnStop', 'btnModeTransit', 'btnModeCar', 'btnModeBench', 'btnHealth', 'iSlider',
        'prof0', 'prof1', 'prof2', 'prof3', 'prof4', 'prof5', 'btnMute',
        'btnPsuOn', 'btnPsuOff', 'btnWake12', 'btnWake24', 'btnWakeLi',
-       'btnCalCable', 'btnRcabSave', 'btnGetCust', 'btnSaveCust'
-      ].forEach(id => { if ($(id)) $(id).disabled = !ok; });
+       'btnCalCable', 'btnRcabSave', 'btnSaveCust', 'btnBleRename', 'btnPinChange'
+      ].forEach(id => { if ($(id)) $(id).disabled = !canControl; });
+      if ($('btnGetCust')) $('btnGetCust').disabled = !isConnected;
+      if ($('btnLock')) {
+        $('btnLock').disabled = !isConnected;
+        $('btnLock').textContent = isLocked ? '🔒' : '🔓';
+        $('btnLock').title = isLocked ? 'Kilitli (Salt Okunur)' : 'Kilit Açık — Kilitlemek için dokun';
+      }
+      $('lockBanner').style.display = (isConnected && isLocked) ? 'block' : 'none';
+    }
+
+    function setConnected(ok) {
+      isConnected = ok;
+      if (!ok) isLocked = true;
+      $('btnConnect').textContent = ok ? 'Kes' : 'BLE Bağlan';
+      $('btnConnect').className = ok ? 'btn btn-disconnect' : 'btn btn-connect';
+      $('connInfo').textContent = ok ? `Bağlı: ${bleDevice.name || 'JDY-23'}` : 'JDY-23 BLE Bağlı Değil';
+      updateControlsEnabled();
       if (!ok) {
         $('stBadge').textContent = 'BAĞLI DEĞİL';
         $('stBadge').className = 'badge';
+        $('pinMsg').textContent = '';
       }
+    }
+
+    function submitPin() {
+      const p = ($('pinInput').value || '').trim();
+      if (!/^\d{4,6}$/.test(p)) {
+        $('pinMsg').textContent = 'PIN 4–6 rakam olmalı!';
+        return;
+      }
+      $('pinMsg').textContent = 'Doğrulanıyor...';
+      if ($('pinRemember').checked) {
+        localStorage.setItem('otosun_pin_v3', p);
+      } else {
+        localStorage.removeItem('otosun_pin_v3');
+      }
+      sendCmd('AUTH=' + p);
+    }
+
+    function toggleLock() {
+      if (!isConnected) return;
+      if (!isLocked) {
+        sendCmd('LOCK');
+      } else {
+        $('lockBanner').style.display = 'block';
+        $('pinInput').focus();
+      }
+    }
+
+    function changeDevicePin() {
+      const np = ($('newPinInput').value || '').trim();
+      if (!/^\d{4,6}$/.test(np)) {
+        alert('Yeni PIN 4 ile 6 rakam arasında olmalı (1000–999999)!');
+        return;
+      }
+      pendingNewPin = np;
+      sendCmd('SETPIN=' + np);
+    }
+
+    async function changeBleName() {
+      const nm = ($('bleNameInput').value || '').trim().toUpperCase();
+      if (!/^[A-Z0-9_-]{2,12}$/.test(nm)) {
+        alert('BLE adı 2–12 karakter olmalı (sadece İngilizce harf, rakam, - veya _)!');
+        return;
+      }
+      if (!confirm(`Cihazın Bluetooth adı "${nm}" olarak değiştirilsin mi?\n\nBağlantı 3 saniyeliğine kesilecek, sonra yeni adıyla bağlanabilirsiniz.`)) {
+        return;
+      }
+      await sendCmd('BLENAME=' + nm);
     }
 
     $('btnConnect').addEventListener('click', async () => {
@@ -533,7 +627,8 @@
         return;
       }
       if (bleDevice && bleDevice.gatt.connected) {
-        bleDevice.gatt.disconnect();
+        try { await sendCmd('LOCK'); } catch {}
+        setTimeout(() => { if (bleDevice && bleDevice.gatt.connected) bleDevice.gatt.disconnect(); }, 100);
         return;
       }
       try {
@@ -554,7 +649,11 @@
         setConnected(true);
         addLog("[BLE] Bağlandı!");
         await sendCmd('INFO');
-        setTimeout(() => sendCmd('GETCUST'), 350);
+        const savedPin = localStorage.getItem('otosun_pin_v3');
+        if (savedPin && /^\d{4,6}$/.test(savedPin)) {
+          setTimeout(() => sendCmd('AUTH=' + savedPin), 220);
+        }
+        setTimeout(() => sendCmd('GETCUST'), 480);
       } catch (e) {
         addLog("[HATA] " + e.message);
       }
@@ -707,26 +806,17 @@
       localStorage.setItem('liftkar_fleet_v3', JSON.stringify(list.slice(0, 60)));
       $('fleetName').value = '';
       renderFleet();
-    if (!navigator.bluetooth) {
-      $('iosHint').style.display = 'block';
-    }
     }
     function delFleet(idx) {
       const list = loadFleet();
       list.splice(idx, 1);
       localStorage.setItem('liftkar_fleet_v3', JSON.stringify(list));
       renderFleet();
-    if (!navigator.bluetooth) {
-      $('iosHint').style.display = 'block';
-    }
     }
     function clearFleet() {
       if (confirm('Tüm filo batarya kayıtları silinsin mi?')) {
         localStorage.removeItem('liftkar_fleet_v3');
         renderFleet();
-    if (!navigator.bluetooth) {
-      $('iosHint').style.display = 'block';
-    }
       }
     }
     async function copyFleetReport() {
@@ -771,6 +861,42 @@
         } else if (line.startsWith('CUST0:')) {
           parseCustResp(line);
           addLog("< " + line);
+        } else if (line === 'OK:AUTH') {
+          isLocked = false;
+          $('pinMsg').textContent = '';
+          $('pinInput').value = '';
+          updateControlsEnabled();
+          addLog("< " + line);
+        } else if (line === 'OK:LOCKED') {
+          isLocked = true;
+          updateControlsEnabled();
+          addLog("< " + line);
+        } else if (line === 'ERR:BAD_PIN') {
+          isLocked = true;
+          localStorage.removeItem('otosun_pin_v3');
+          $('pinMsg').textContent = 'Yanlış PIN!';
+          updateControlsEnabled();
+          addLog("< " + line);
+        } else if (line === 'ERR:PIN_LOCKOUT_60S') {
+          isLocked = true;
+          $('pinMsg').textContent = '5 yanlış deneme — 60 sn kilitli!';
+          updateControlsEnabled();
+          addLog("< " + line);
+        } else if (line === 'OK:SETPIN') {
+          if (pendingNewPin && $('pinRemember').checked) {
+            localStorage.setItem('otosun_pin_v3', pendingNewPin);
+          }
+          pendingNewPin = null;
+          $('newPinInput').value = '';
+          alert('Yeni PIN STM32 hafızasına kaydedildi!');
+          addLog("< " + line);
+        } else if (line === 'OK:BLENAME_ARMED') {
+          addLog("< " + line + " (Bağlantı kesilip yeni ad yazılıyor...)");
+          $('bleNameInput').value = '';
+          setTimeout(() => {
+            if (bleDevice && bleDevice.gatt.connected) bleDevice.gatt.disconnect();
+            alert('Yeni BLE adı modüle yazılıyor (~3 saniye). Ardından "BLE Bağlan" ile yeni addan bağlanabilirsiniz!');
+          }, 250);
         } else if (line.length > 0) {
           addLog("< " + line);
         }
@@ -822,6 +948,18 @@
 
       isMuted = (map.MT === '1');
       $('btnMute').textContent = isMuted ? '🔇' : '🔊';
+
+      if (map.LK !== undefined) {
+        const nextLocked = (map.LK === '1');
+        if (nextLocked !== isLocked) {
+          isLocked = nextLocked;
+          updateControlsEnabled();
+        }
+      } else if (isLocked) {
+        /* Eski firmware (PIN destegi yok) ile geriye donuk uyumluluk */
+        isLocked = false;
+        updateControlsEnabled();
+      }
 
       if (map.RNG !== undefined) {
         $('rngBadge').style.display = 'inline-block';

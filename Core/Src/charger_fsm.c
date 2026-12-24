@@ -567,6 +567,24 @@ void ChargerFsm_CmdSetMute(bool mute)
     sync_store_and_save();
 }
 
+uint32_t ChargerFsm_GetBlePin(void)
+{
+    if (s_store.ble_pin < BLE_PIN_MIN || s_store.ble_pin > BLE_PIN_MAX) {
+        return BLE_DEFAULT_PIN;
+    }
+    return s_store.ble_pin;
+}
+
+bool ChargerFsm_CmdSetBlePin(uint32_t pin)
+{
+    if (pin < BLE_PIN_MIN || pin > BLE_PIN_MAX) {
+        return false;
+    }
+    s_store.ble_pin = pin;
+    sync_store_and_save();
+    return true;
+}
+
 bool ChargerFsm_CmdManualPwm(float duty_pct)
 {
     if (duty_pct < 0.0f || duty_pct > 100.0f || s_st.state == CHG_STATE_FAULT) {
