@@ -22,12 +22,12 @@
 #define CHG_RANGE_LOW_PORT          GPIOB
 #define CHG_RANGE_LOW_PIN           GPIO_PIN_8   /* HIGH = Alt Kademe (0.8V-15.4V) */
 
-#define CHG_LED_RED_PORT            GPIOB
-#define CHG_LED_RED_PIN             GPIO_PIN_12
+#define CHG_LED_GRN_PORT            GPIOB
+#define CHG_LED_GRN_PIN             GPIO_PIN_12
 #define CHG_LED_YEL_PORT            GPIOB
 #define CHG_LED_YEL_PIN             GPIO_PIN_13
-#define CHG_LED_GRN_PORT            GPIOB
-#define CHG_LED_GRN_PIN             GPIO_PIN_14
+#define CHG_LED_RED_PORT            GPIOB
+#define CHG_LED_RED_PIN             GPIO_PIN_14
 #define CHG_LED_GND_PORT            GPIOB
 #define CHG_LED_GND_PIN             GPIO_PIN_15  /* 4'lu LED soketi icin sabit LOW ortak katot */
 #define CHG_BUZZER_PORT             GPIOB
