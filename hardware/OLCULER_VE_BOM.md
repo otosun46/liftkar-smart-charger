@@ -24,9 +24,11 @@
 - **PCB üstü net boşluk (`1.6 mm` PCB ile):** `37.9 - 6.0 - 1.6 = 30.3 mm`!
   - `LTC3780` (`4 mm` ayak + `12 mm` = `16.0 mm`) → üstte **`14.3 mm`** ferah hava boşluğu!
   - `PTF/50` sigorta kapak merkezi: dış tabandan `3.0 + 6.0 + 1.6 + 5.2 = 15.8 mm` *(30 mm yan duvarın tam ortasında!)*
-- **KiCad `Edge.Cuts` Anakart Çerçevesi (yatay: X = uzun, Y = kısa, `1.3 mm` montaj payı ile):**
+- **KiCad `Edge.Cuts` Anakart Çerçevesi (yatay: X = uzun, Y = kısa, kumpasla kutu içinde teyit edildi!):**
   - Dış dikdörtgen: **`140.0 × 90.0 mm`**
-  - 4 köşe kesimi (kapak vida kuleleri için): her köşede **`11.0 mm (X) × 14.5 mm (Y)`** çentik *(düz kenarlar `118.0 mm < 121.6 mm` ve `61.0 mm < 64.0 mm`)*
+  - 4 köşe kesimi (kapak vida kuleleri için): her köşede **`11.0 mm (X) × 19.0 mm (Y)`** çentik
+  - Uzun kenar çıkıntısı: **`118.0 mm`** (`122.0 mm` kutu net boşluğuna her yandan `2.0 mm` payla tam oturur ✅)
+  - Kısa kenar çıkıntısı: **`52.0 mm`** (`54.0 mm` kutu net boşluğuna her yandan `1.0 mm` payla tam oturur ✅; `H7–H10` vida direkleri `Y=25.5 / 64.5` çevresinde `3.4 mm` sağlam kart payı kalır!)
 - **10 Adet M3 Montaj Deliği (`Ø3.4 mm`, PCB merkezine göre simetrik):**
   - 4 ana köşe-yan delik: **`X = ±53.5 mm` (`107.0 mm`), `Y = ±39.0 mm` (`78.0 mm`)**
   - 2 orta-yan delik: **`X = 0.0 mm`, `Y = ±39.0 mm` (`78.0 mm`)**

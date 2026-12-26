@@ -23,6 +23,18 @@ static void set_buzzer(bool on)
 
 void LedUi_Init(void)
 {
+    /* PB9 (Buzzer) ve PB15 (LED Ortak Katot GND) CubeMX .ioc degistirmeden garantili yapilandir */
+    GPIO_InitTypeDef gpio = {0};
+    __HAL_RCC_GPIOB_CLK_ENABLE();
+    gpio.Pin   = CHG_BUZZER_PIN | CHG_LED_GND_PIN;
+    gpio.Mode  = GPIO_MODE_OUTPUT_PP;
+    gpio.Pull  = GPIO_NOPULL;
+    gpio.Speed = GPIO_SPEED_FREQ_LOW;
+    HAL_GPIO_Init(GPIOB, &gpio);
+
+    /* PB15 kalici LOW: PB12-15 uzerine 4'lu LED soketi dogrudan takilabilir */
+    HAL_GPIO_WritePin(CHG_LED_GND_PORT, CHG_LED_GND_PIN, GPIO_PIN_RESET);
+
     set_leds(false, false, false);
     set_buzzer(false);
     /* PC13 Active LOW: acilista sondur */

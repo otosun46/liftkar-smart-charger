@@ -28,8 +28,10 @@
 #define CHG_LED_YEL_PIN             GPIO_PIN_13
 #define CHG_LED_GRN_PORT            GPIOB
 #define CHG_LED_GRN_PIN             GPIO_PIN_14
+#define CHG_LED_GND_PORT            GPIOB
+#define CHG_LED_GND_PIN             GPIO_PIN_15  /* 4'lu LED soketi icin sabit LOW ortak katot */
 #define CHG_BUZZER_PORT             GPIOB
-#define CHG_BUZZER_PIN              GPIO_PIN_15  /* Aktif Buzzer (HIGH = Ses) */
+#define CHG_BUZZER_PIN              GPIO_PIN_9   /* Aktif Buzzer (HIGH = Ses, PB9) */
 
 #define CHG_LED_SYS_PORT            GPIOC
 #define CHG_LED_SYS_PIN             GPIO_PIN_13  /* Active LOW */
