@@ -365,7 +365,10 @@
     </div>
 
     <div class="card card-full">
-      <div class="label">Kablo Direnci Sıfırlama (R_kablo)</div>
+      <div class="health-head">
+        <div class="label" style="margin:0;">Kablo Direnci Sıfırlama (R_kablo)</div>
+        <strong style="font-size:0.82rem; color:var(--blue);" id="rcabLiveTxt">Mevcut: -- mΩ</strong>
+      </div>
       <div class="note">Doğru <strong>R_iç</strong> ölçümü için çıkış kıskaçlarını birbirine değdirip <strong>Otomatik Sıfırla</strong>'ya basın veya el ile girin.</div>
       <div class="row" style="margin-top:9px;">
         <button class="btn btn-health" style="flex:1;" id="btnCalCable" disabled onclick="sendCmd('CALCABLE')">Otomatik Sıfırla (Uçları Birleştir)</button>
@@ -1005,6 +1008,7 @@
       $('rmVal').textContent  = rm > 0 ? rm : '--';
       $('ocvVal').textContent = ocv > 1 ? ocv.toFixed(2) : '--';
       $('rcVal').textContent  = map.RC ?? '--';
+      if ($('rcabLiveTxt')) $('rcabLiveTxt').textContent = `Mevcut: ${map.RC ?? '--'} mΩ`;
       $('cntVal').textContent = map.CNT || '0';
 
       if (soh >= 0) {

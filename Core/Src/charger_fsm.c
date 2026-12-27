@@ -1306,7 +1306,8 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
     case CHG_STATE_CAL_CABLE: {
         /* 2 kademeli otomatik kablo direnci (R_cable) olcumu: 0.40A ve 1.80A (Alt kademe) */
         if (!s_soft_enabled) {
-            LtcCtrl_PresetVoltage(0.00f, LTC_LOW_VOUT_MIN_V, 2.20f);
+            /* -1.2V komut (~%82 PWM) ile 390k'da gercek ~0V'dan basla, gerekirse %100 PWM'e kadar inebilsin */
+            LtcCtrl_PresetVoltage(-1.20f, LTC_LOW_VOUT_MIN_V, 2.20f);
             if (s_st.state_ms >= 80U) {
                 LtcCtrl_Enable();
                 s_soft_enabled = true;

@@ -71,13 +71,14 @@
 
 /* --- TIM3 PWM -> VOSENSE Cift Kademeli Kalibrasyon --- */
 #define PWM_TIM_PERIOD              1999U        /* 96 MHz / 2000 = 48.0 kHz */
-/* Ust Kademe (PB8 = LOW): 0% -> 29.20V, 100% -> 8.40V (span = 20.80V) */
-#define LTC_VOUT_AT_PWM_0           29.20f
-#define LTC_VOUT_AT_PWM_100         8.40f
-/* Alt Kademe (PB8 = HIGH, 1N4148/1N4001 + 51k): ~13.75V asagi kaydirma */
+/* Ust Kademe (PB8 = LOW, 390k R_VFB): 0% -> 30.00V, 100% -> 8.70V (span = 21.30V) */
+#define LTC_VOUT_AT_PWM_0           30.00f
+#define LTC_VOUT_AT_PWM_100         8.70f
+/* Alt Kademe (PB8 = HIGH, 1N4148 + 51k): ~13.75V asagi kaydirma */
 #define LTC_LOW_RANGE_SHIFT_V       13.75f
-#define LTC_LOW_VOUT_AT_PWM_0       (LTC_VOUT_AT_PWM_0 - LTC_LOW_RANGE_SHIFT_V) /* 15.45V */
-#define LTC_LOW_VOUT_MIN_V          0.00f
+#define LTC_LOW_VOUT_AT_PWM_0       (LTC_VOUT_AT_PWM_0 - LTC_LOW_RANGE_SHIFT_V) /* 16.25V */
+/* Ic komut alt siniri -5.0V: Alt kademede PWM'in %74'te takilmayip %100'e (0.00V) inebilmesi icin! */
+#define LTC_LOW_VOUT_MIN_V         -5.00f
 /* Otomatik kademe gecis histerezisi */
 #define LTC_RANGE_SWITCH_TO_LOW_V   9.50f
 #define LTC_RANGE_SWITCH_TO_HIGH_V  14.50f
