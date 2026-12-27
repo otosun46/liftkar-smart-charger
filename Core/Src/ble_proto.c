@@ -5,7 +5,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#define BLE_RX_LINE_MAX      160U
+#if USE_IWDG
+extern IWDG_HandleTypeDef hiwdg;
+#endif
+
+#define BLE_RX_LINE_MAX      320U
 #define BLE_TX_BUF_MAX       300U
 #define BLE_AUTH_TIMEOUT_MS  600000U  /* 10 dk islemsiz kalinca otomatik kilitle */
 #define BLE_AUTH_LOCKOUT_MS  60000U   /* 5 yanlis PIN -> 60 sn kilitlenme */
@@ -13,6 +17,7 @@
 #define BLE_OTA_TIMEOUT_MS   30000U   /* OTA sirasinda 30 sn paket gelmezse iptal */
 
 static UART_HandleTypeDef *s_huart = NULL;
+static uint32_t s_uart_baud = 9600U;
 static uint8_t s_rx_byte = 0;
 
 static volatile char     s_rx_line[BLE_RX_LINE_MAX];
@@ -68,6 +73,91 @@ static void split_fixed1(float val, char *sign_out, int *whole_out, int *frac_ou
     *frac_out  = scaled % 10;
 }
 
+static void delay_iwdg_ms(uint32_t ms)
+{
+    uint32_t t0 = HAL_GetTick();
+    while ((HAL_GetTick() - t0) < ms) {
+#if USE_IWDG
+        HAL_IWDG_Refresh(&hiwdg);
+#endif
+        HAL_Delay(5U);
+    }
+}
+
+static void uart_set_baud(uint32_t baud)
+{
+    if (s_huart == NULL) return;
+    (void)HAL_UART_Abort(s_huart);
+    s_huart->Init.BaudRate = baud;
+    (void)HAL_UART_Init(s_huart);
+    __HAL_UART_CLEAR_OREFLAG(s_huart);
+    s_uart_baud = baud;
+}
+
+static bool jdy_probe_at(uint32_t wait_ms)
+{
+    uint8_t ch;
+    while (HAL_UART_Receive(s_huart, &ch, 1U, 1U) == HAL_OK) {}
+
+    const uint8_t at_cmd[4] = {'A', 'T', '\r', '\n'};
+    (void)HAL_UART_Transmit(s_huart, (uint8_t *)at_cmd, 4U, 50U);
+
+    char rx[24];
+    uint16_t n = 0U;
+    uint32_t t0 = HAL_GetTick();
+    while ((HAL_GetTick() - t0) < wait_ms && n < (sizeof(rx) - 1U)) {
+#if USE_IWDG
+        HAL_IWDG_Refresh(&hiwdg);
+#endif
+        if (HAL_UART_Receive(s_huart, &ch, 1U, 5U) == HAL_OK) {
+            rx[n++] = (char)ch;
+            rx[n] = '\0';
+            if (strstr(rx, "OK") != NULL) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/* Acilista JDY-23 hizini otomatik 115200 baud'a yukselt (fabrika 9600 dahil) */
+static void jdy_auto_baud_115200(void)
+{
+    delay_iwdg_ms(220U);
+
+    /* 1. Once 115200 dene (daha once yukseltilmis modul icin ~15ms) */
+    uart_set_baud(115200U);
+    if (jdy_probe_at(100U)) {
+        strcpy(s_last_at_resp, "B115200_OK");
+        return;
+    }
+
+    /* 2. Fabrika 9600 kontrol et ve otomatik 115200 (AT+BAUD8) yap */
+    uart_set_baud(9600U);
+    if (jdy_probe_at(140U)) {
+        const char *cmd_baud = "AT+BAUD8\r\n";
+        const char *cmd_rst  = "AT+RST\r\n";
+        (void)HAL_UART_Transmit(s_huart, (uint8_t *)cmd_baud, (uint16_t)strlen(cmd_baud), 50U);
+        delay_iwdg_ms(120U);
+        (void)HAL_UART_Transmit(s_huart, (uint8_t *)cmd_rst, (uint16_t)strlen(cmd_rst), 50U);
+        delay_iwdg_ms(320U);
+
+        uart_set_baud(115200U);
+        if (jdy_probe_at(140U)) {
+            strcpy(s_last_at_resp, "UPG_115200");
+            return;
+        }
+        /* Modul AT+BAUD8 kabul etmediyse guvenle 9600'da kal */
+        uart_set_baud(9600U);
+        strcpy(s_last_at_resp, "STAY_9600");
+        return;
+    }
+
+    /* 3. Reset aninda BLE bagliysa AT cevabi gelmez -> 115200 varsay */
+    uart_set_baud(115200U);
+    strcpy(s_last_at_resp, "ASSUME_115K");
+}
+
 void BleProto_Init(UART_HandleTypeDef *huart)
 {
     s_huart = huart;
@@ -87,6 +177,7 @@ void BleProto_Init(UART_HandleTypeDef *huart)
     s_ota_last_ms = 0U;
     s_ota_reboot_ms = 0U;
     if (s_huart != NULL) {
+        jdy_auto_baud_115200();
         HAL_UART_Receive_IT(s_huart, &s_rx_byte, 1U);
     }
 }
@@ -246,6 +337,99 @@ static uint16_t crc16_ccitt(const uint8_t *buf, uint16_t len)
         }
     }
     return crc;
+}
+
+static int b64_val(char c)
+{
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return -1;
+}
+
+/* OTAB=<offset_hex>,<base64_bytes>,<crc16_hex> (Hizli 192B blok) */
+static void handle_ota_b64(const char *args, uint32_t now)
+{
+    if (!s_ota_active) {
+        BleProto_SendText("ERR:OTA_NOT_ACTIVE\n");
+        return;
+    }
+    const char *c1 = strchr(args, ',');
+    if (c1 == NULL) {
+        BleProto_SendText("ERR:OTAB_FMT\n");
+        return;
+    }
+    const char *c2 = strchr(c1 + 1, ',');
+    if (c2 == NULL) {
+        BleProto_SendText("ERR:OTAB_FMT\n");
+        return;
+    }
+
+    uint32_t off = (uint32_t)strtoul(args, NULL, 16);
+    uint32_t rx_crc = (uint32_t)strtoul(c2 + 1, NULL, 16);
+    size_t b64_len = (size_t)(c2 - (c1 + 1));
+
+    if (b64_len == 0U || (b64_len & 3U) != 0U || b64_len > 256U) {
+        BleProto_SendText("ERR:OTAB_LEN\n");
+        return;
+    }
+
+    uint8_t raw[192];
+    uint16_t out = 0U;
+    const char *p = c1 + 1;
+    for (size_t i = 0; i < b64_len; i += 4U) {
+        int v0 = b64_val(p[i]);
+        int v1 = b64_val(p[i + 1U]);
+        if (v0 < 0 || v1 < 0) {
+            BleProto_SendText("ERR:OTAB_CHR\n");
+            return;
+        }
+        raw[out++] = (uint8_t)((v0 << 2) | (v1 >> 4));
+        if (p[i + 2U] != '=') {
+            int v2 = b64_val(p[i + 2U]);
+            if (v2 < 0) {
+                BleProto_SendText("ERR:OTAB_CHR\n");
+                return;
+            }
+            raw[out++] = (uint8_t)(((v1 & 0x0F) << 4) | (v2 >> 2));
+            if (p[i + 3U] != '=') {
+                int v3 = b64_val(p[i + 3U]);
+                if (v3 < 0) {
+                    BleProto_SendText("ERR:OTAB_CHR\n");
+                    return;
+                }
+                raw[out++] = (uint8_t)(((v2 & 0x03) << 6) | v3);
+            }
+        }
+    }
+
+    if (crc16_ccitt(raw, out) != (uint16_t)rx_crc) {
+        BleProto_SendText("ERR:OTAB_CRC\n");
+        return;
+    }
+
+    s_ota_last_ms = now;
+    char ack[32];
+
+    if (off + (uint32_t)out <= s_ota_rx_bytes) {
+        snprintf(ack, sizeof(ack), "OK:OTAB=%lX\n", (unsigned long)off);
+        BleProto_SendText(ack);
+        return;
+    }
+    if (off != s_ota_rx_bytes || (off + (uint32_t)out) > s_ota_size) {
+        BleProto_SendText("ERR:OTAB_SEQ\n");
+        return;
+    }
+    if (!SpiFlash_OtaWriteChunk(off, raw, out)) {
+        BleProto_SendText("ERR:OTAB_WRITE\n");
+        return;
+    }
+
+    s_ota_rx_bytes += (uint32_t)out;
+    snprintf(ack, sizeof(ack), "OK:OTAB=%lX\n", (unsigned long)off);
+    BleProto_SendText(ack);
 }
 
 static int hex_nibble(char c)
@@ -408,11 +592,12 @@ static void handle_command(const char *cmd)
     }
     if (strcmp(cmd, "INFO") == 0) {
         const SpiFlashInfo_t *fi = SpiFlash_GetInfo();
-        char msg[200];
+        char msg[220];
         snprintf(msg, sizeof(msg),
-                 "INFO:OTOSUN_SC24_V3.1 DUAL_RNG+NTC+TRANSIT+PSU+CUST+PIN+OTA SPIF=%uMB(%lu) AT=%s\n",
+                 "INFO:OTOSUN_SC24_V3.1 DUAL_RNG+NTC+TRANSIT+PSU+CUST+PIN+OTA2 SPIF=%uMB(%lu) BAUD=%lu AT=%s\n",
                  fi->present ? (unsigned int)fi->size_mb : 0U,
                  fi->present ? (unsigned long)fi->log_count : 0UL,
+                 (unsigned long)s_uart_baud,
                  s_last_at_resp);
         BleProto_SendText(msg);
         return;
@@ -475,7 +660,9 @@ static void handle_command(const char *cmd)
     }
     s_auth_last_ms = now;
 
-    if (strncmp(cmd, "OTAD=", 5) == 0) {
+    if (strncmp(cmd, "OTAB=", 5) == 0) {
+        handle_ota_b64(cmd + 5, now);
+    } else if (strncmp(cmd, "OTAD=", 5) == 0) {
         handle_ota_data(cmd + 5, now);
     } else if (strncmp(cmd, "OTASTART=", 9) == 0) {
         if (LtcCtrl_IsEnabled()) {
@@ -490,7 +677,9 @@ static void handle_command(const char *cmd)
                 s_ota_crc32    = fcrc;
                 s_ota_rx_bytes = 0U;
                 s_ota_last_ms  = now;
-                BleProto_SendText("OK:OTASTART\n");
+                char msg[32];
+                snprintf(msg, sizeof(msg), "OK:OTASTART,%lu\n", (unsigned long)s_uart_baud);
+                BleProto_SendText(msg);
             } else {
                 BleProto_SendText("ERR:OTASTART\n");
             }
@@ -669,9 +858,11 @@ void BleProto_PollCommands(void)
     s_line_ready = false;
     __enable_irq();
 
-    for (size_t i = 0; local[i] != '\0'; i++) {
-        if (local[i] >= 'a' && local[i] <= 'z') {
-            local[i] = (char)(local[i] - 'a' + 'A');
+    if (strncmp(local, "OTAB=", 5) != 0) {
+        for (size_t i = 0; local[i] != '\0'; i++) {
+            if (local[i] >= 'a' && local[i] <= 'z') {
+                local[i] = (char)(local[i] - 'a' + 'A');
+            }
         }
     }
     handle_command(local);

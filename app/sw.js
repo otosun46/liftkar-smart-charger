@@ -1,4 +1,4 @@
-const CACHE_NAME = 'liftkar-charger-v3.6';
+const CACHE_NAME = 'liftkar-charger-v3.7';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (e) => {

@@ -666,7 +666,7 @@
 
     const sleepMs = ms => new Promise(r => setTimeout(r, ms));
 
-    async function sendLinePaced(line) {
+    async function sendLinePaced(line, paceMs = 26) {
       if (!bleChar) throw new Error('BLE bağlı değil');
       const bytes = new TextEncoder().encode(line + "\n");
       for (let i = 0; i < bytes.length; i += 20) {
@@ -676,8 +676,14 @@
         } else {
           await bleChar.writeValue(slice);
         }
-        if (i + 20 < bytes.length) await sleepMs(26);
+        if (i + 20 < bytes.length && paceMs > 0) await sleepMs(paceMs);
       }
+    }
+
+    function u8ToBase64(u8) {
+      let s = '';
+      for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
+      return btoa(s);
     }
 
     function waitOtaLine(timeoutMs) {
@@ -720,7 +726,7 @@
 
       const fullCrc = crc32Ieee(buf);
       const crcHex = fullCrc.toString(16).toUpperCase().padStart(8, '0');
-      if (!confirm(`BLE OTA Başlatılsın mı?\n\nDosya: ${fileEl.files[0].name}\nBoyut: ${(buf.length/1024).toFixed(1)} KB\nCRC32: 0x${crcHex}\n\n(Tahmini süre ~2 dk — sayfayı kapatmayın)`)) {
+      if (!confirm(`BLE OTA Başlatılsın mı?\n\nDosya: ${fileEl.files[0].name}\nBoyut: ${(buf.length/1024).toFixed(1)} KB\nCRC32: 0x${crcHex}\n\n(115200 baud hızında ~40-60 sn sürer — sayfayı kapatmayın)`)) {
         return;
       }
 
@@ -732,30 +738,47 @@
 
       try {
         const pStart = waitOtaLine(8000);
-        await sendLinePaced(`OTASTART=${buf.length},${crcHex}`);
+        await sendLinePaced(`OTASTART=${buf.length},${crcHex}`, 16);
         const rStart = await pStart;
-        if (rStart !== 'OK:OTASTART') throw new Error('Başlatılamadı: ' + rStart);
+        if (rStart !== 'OK:OTASTART' && !rStart.startsWith('OK:OTASTART,')) {
+          throw new Error('Başlatılamadı: ' + rStart);
+        }
 
-        const CHUNK = 48;
+        const useB64 = rStart.startsWith('OK:OTASTART,');
+        const devBaud = useB64 ? (parseInt(rStart.split(',')[1], 10) || 9600) : 9600;
+        const CHUNK = useB64 ? (devBaud >= 57600 ? 192 : 144) : 48;
+        let paceMs = useB64 ? (devBaud >= 57600 ? 8 : 22) : 26;
+        const modeTag = useB64 ? `Base64 @${devBaud}` : 'Hex @9600';
+
         const t0 = Date.now();
         for (let off = 0; off < buf.length; off += CHUNK) {
           if (otaAborted) throw new Error('Kullanıcı iptal etti');
           const slice = buf.slice(off, Math.min(off + CHUNK, buf.length));
-          let hex = '';
-          for (let i = 0; i < slice.length; i++) hex += slice[i].toString(16).toUpperCase().padStart(2, '0');
           const c16 = crc16Ccitt(slice).toString(16).toUpperCase().padStart(4, '0');
           const offHex = off.toString(16).toUpperCase();
-          const line = `OTAD=${offHex},${hex},${c16}`;
+          let line, expectAck;
+          if (useB64) {
+            line = `OTAB=${offHex},${u8ToBase64(slice)},${c16}`;
+            expectAck = `OK:OTAB=${offHex}`;
+          } else {
+            let hex = '';
+            for (let i = 0; i < slice.length; i++) hex += slice[i].toString(16).toUpperCase().padStart(2, '0');
+            line = `OTAD=${offHex},${hex},${c16}`;
+            expectAck = `OK:OTAD=${offHex}`;
+          }
 
           let ok = false;
-          for (let tries = 0; tries < 4 && !ok; tries++) {
+          for (let tries = 0; tries < 5 && !ok; tries++) {
             try {
-              const pAck = waitOtaLine(1800);
-              await sendLinePaced(line);
+              const pAck = waitOtaLine(2200);
+              await sendLinePaced(line, paceMs);
               const resp = await pAck;
-              if (resp === `OK:OTAD=${offHex}`) ok = true;
+              if (resp === expectAck) ok = true;
             } catch {}
-            if (!ok) await sleepMs(120);
+            if (!ok) {
+              paceMs = Math.min(paceMs + 4, 28);
+              await sleepMs(120);
+            }
           }
           if (!ok) throw new Error(`Paket 0x${offHex} aktarılamadı`);
 
@@ -765,12 +788,12 @@
           const bps = done / sec;
           const eta = Math.ceil((buf.length - done) / Math.max(1, bps));
           $('otaBar').style.width = pct + '%';
-          $('otaStatus').textContent = `Yükleniyor: %${pct} (${(done/1024).toFixed(1)} / ${(buf.length/1024).toFixed(1)} KB) • ~${eta} sn kaldı`;
+          $('otaStatus').textContent = `Yükleniyor (${modeTag}): %${pct} (${(done/1024).toFixed(1)} / ${(buf.length/1024).toFixed(1)} KB) • ~${eta} sn kaldı`;
         }
 
         $('otaStatus').textContent = 'W25Q64 tam CRC32 doğrulanıyor...';
         const pEnd = waitOtaLine(6000);
-        await sendLinePaced('OTAEND');
+        await sendLinePaced('OTAEND', paceMs);
         const rEnd = await pEnd;
         if (rEnd !== 'OK:OTA_REBOOT') throw new Error('Doğrulama hatası: ' + rEnd);
 
@@ -1025,7 +1048,7 @@
         rxBuffer = rxBuffer.slice(idx + 1);
         if (otaWaiter && (line.startsWith('OK:OTA') || line.startsWith('ERR:OTA'))) {
           otaWaiter(line);
-          if (!line.startsWith('OK:OTAD=')) addLog("< " + line);
+          if (!line.startsWith('OK:OTAD=') && !line.startsWith('OK:OTAB=')) addLog("< " + line);
           continue;
         }
         if (line.startsWith('T:')) {
