@@ -370,6 +370,7 @@ static void jump_to_app(void)
     __DSB();
     __ISB();
     __set_MSP(app_sp);
+    __enable_irq();
     ((void (*)(void))app_reset)();
 }
 

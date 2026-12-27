@@ -80,7 +80,8 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-
+  /* Bootloader'dan atlandiginda kesmeleri (SysTick dahil) kesinlikle ac! */
+  __enable_irq();
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/

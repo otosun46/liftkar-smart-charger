@@ -97,7 +97,11 @@ static void uart_set_baud(uint32_t baud)
 static bool jdy_probe_at(uint32_t wait_ms)
 {
     uint8_t ch;
-    while (HAL_UART_Receive(s_huart, &ch, 1U, 1U) == HAL_OK) {}
+    for (uint8_t k = 0U; k < 64U; k++) {
+        if (HAL_UART_Receive(s_huart, &ch, 1U, 1U) != HAL_OK) {
+            break;
+        }
+    }
 
     const uint8_t at_cmd[4] = {'A', 'T', '\r', '\n'};
     (void)HAL_UART_Transmit(s_huart, (uint8_t *)at_cmd, 4U, 50U);
