@@ -1306,8 +1306,8 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
     case CHG_STATE_CAL_CABLE: {
         /* 2 kademeli otomatik kablo direnci (R_cable) olcumu: 0.40A ve 1.80A (Alt kademe) */
         if (!s_soft_enabled) {
-            /* -1.2V komut (~%82 PWM) ile 390k'da gercek ~0V'dan basla, gerekirse %100 PWM'e kadar inebilsin */
-            LtcCtrl_PresetVoltage(-1.20f, LTC_LOW_VOUT_MIN_V, 2.20f);
+            /* +1.50V (~%69 PWM, ~0A guvenli) basla; v_max=5.0V (gercek voltaj >1.8V korumali) */
+            LtcCtrl_PresetVoltage(1.50f, LTC_LOW_VOUT_MIN_V, 5.00f);
             if (s_st.state_ms >= 80U) {
                 LtcCtrl_Enable();
                 s_soft_enabled = true;
@@ -1327,7 +1327,7 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
         if (s_st.state_ms < 800U) {
             s_st.v_target_active = 1.80f;
             s_st.i_target_active = 0.40f;
-            LtcCtrl_RegulateStep(m->v_bat_raw, m->i_bat, 1.80f, 0.40f, LTC_LOW_VOUT_MIN_V, 2.00f);
+            LtcCtrl_RegulateStep(m->v_bat_raw, m->i_bat, 1.80f, 0.40f, LTC_LOW_VOUT_MIN_V, 5.00f);
             if (s_st.state_ms >= 550U) {
                 s_ht_v1_sum += m->v_bat_raw;
                 s_ht_i1_sum += m->i_bat;
@@ -1336,7 +1336,7 @@ void ChargerFsm_Step(uint32_t dt_ms, const AdcMeasurements_t *m)
         } else if (s_st.state_ms < 1600U) {
             s_st.v_target_active = 1.80f;
             s_st.i_target_active = 1.80f;
-            LtcCtrl_RegulateStep(m->v_bat_raw, m->i_bat, 1.80f, 1.80f, LTC_LOW_VOUT_MIN_V, 2.00f);
+            LtcCtrl_RegulateStep(m->v_bat_raw, m->i_bat, 1.80f, 1.80f, LTC_LOW_VOUT_MIN_V, 5.00f);
             if (s_st.state_ms >= 1300U) {
                 s_ht_v2_sum += m->v_bat_raw;
                 s_ht_i2_sum += m->i_bat;
