@@ -94,7 +94,7 @@ static void uart_set_baud(uint32_t baud)
     s_uart_baud = baud;
 }
 
-static bool jdy_probe_at(uint32_t wait_ms)
+static bool jdy_probe_cmd(const char *cmd, uint32_t wait_ms, char *out, size_t out_sz)
 {
     uint8_t ch;
     for (uint8_t k = 0U; k < 64U; k++) {
@@ -103,63 +103,86 @@ static bool jdy_probe_at(uint32_t wait_ms)
         }
     }
 
-    const uint8_t at_cmd[4] = {'A', 'T', '\r', '\n'};
-    (void)HAL_UART_Transmit(s_huart, (uint8_t *)at_cmd, 4U, 50U);
+    (void)HAL_UART_Transmit(s_huart, (uint8_t *)cmd, (uint16_t)strlen(cmd), 60U);
 
-    char rx[24];
+    char rx[32];
     uint16_t n = 0U;
+    rx[0] = '\0';
     uint32_t t0 = HAL_GetTick();
     while ((HAL_GetTick() - t0) < wait_ms && n < (sizeof(rx) - 1U)) {
 #if USE_IWDG
         HAL_IWDG_Refresh(&hiwdg);
 #endif
         if (HAL_UART_Receive(s_huart, &ch, 1U, 5U) == HAL_OK) {
-            rx[n++] = (char)ch;
-            rx[n] = '\0';
-            if (strstr(rx, "OK") != NULL) {
-                return true;
+            if (ch == '\r' || ch == '\n') {
+                if (n > 0U && (strstr(rx, "+BAUD") != NULL || strstr(rx, "+VER") != NULL || strstr(rx, "OK") != NULL)) {
+                    break;
+                }
+            } else if (ch >= 0x20U && ch <= 0x7EU) {
+                rx[n++] = (char)ch;
+                rx[n] = '\0';
             }
         }
+    }
+
+    if (strstr(rx, "+BAUD") != NULL || strstr(rx, "+VER") != NULL || strstr(rx, "OK") != NULL) {
+        if (out != NULL && out_sz > 0U) {
+            strncpy(out, rx, out_sz - 1U);
+            out[out_sz - 1U] = '\0';
+        }
+        return true;
     }
     return false;
 }
 
-/* Acilista JDY-23 hizini otomatik 115200 baud'a yukselt (fabrika 9600 dahil) */
+/* Tum standart JDY-23 hizlarini tarayip modulle %100 esles */
+static uint32_t jdy_scan_baud(void)
+{
+    static const uint32_t bauds[5] = { 115200U, 57600U, 38400U, 19200U, 9600U };
+    char resp[24];
+    for (uint8_t i = 0U; i < 5U; i++) {
+        uart_set_baud(bauds[i]);
+        if (jdy_probe_cmd("AT+BAUD\r\n", 130U, resp, sizeof(resp)) ||
+            jdy_probe_cmd("AT+VER\r\n", 130U, resp, sizeof(resp))) {
+            strncpy(s_last_at_resp, resp, sizeof(s_last_at_resp) - 1U);
+            s_last_at_resp[sizeof(s_last_at_resp) - 1U] = '\0';
+            return bauds[i];
+        }
+    }
+    return 0U;
+}
+
+/* Acilista JDY-23 hizini otomatik algila, 9600 ise 115200'e (AT+BAUD8) yukselt */
 static void jdy_auto_baud_115200(void)
 {
-    delay_iwdg_ms(220U);
+    delay_iwdg_ms(450U);
 
-    /* 1. Once 115200 dene (daha once yukseltilmis modul icin ~15ms) */
-    uart_set_baud(115200U);
-    if (jdy_probe_at(100U)) {
-        strcpy(s_last_at_resp, "B115200_OK");
+    uint32_t cur = jdy_scan_baud();
+    if (cur == 115200U) {
         return;
     }
 
-    /* 2. Fabrika 9600 kontrol et ve otomatik 115200 (AT+BAUD8) yap */
-    uart_set_baud(9600U);
-    if (jdy_probe_at(140U)) {
+    if (cur != 0U) {
+        /* 9600 (veya ara hiz) bulundu -> AT+BAUD8 (115200) + AT+RST gonder */
         const char *cmd_baud = "AT+BAUD8\r\n";
         const char *cmd_rst  = "AT+RST\r\n";
-        (void)HAL_UART_Transmit(s_huart, (uint8_t *)cmd_baud, (uint16_t)strlen(cmd_baud), 50U);
-        delay_iwdg_ms(120U);
-        (void)HAL_UART_Transmit(s_huart, (uint8_t *)cmd_rst, (uint16_t)strlen(cmd_rst), 50U);
-        delay_iwdg_ms(320U);
+        (void)HAL_UART_Transmit(s_huart, (uint8_t *)cmd_baud, (uint16_t)strlen(cmd_baud), 60U);
+        delay_iwdg_ms(160U);
+        (void)HAL_UART_Transmit(s_huart, (uint8_t *)cmd_rst, (uint16_t)strlen(cmd_rst), 60U);
+        delay_iwdg_ms(500U);
 
-        uart_set_baud(115200U);
-        if (jdy_probe_at(140U)) {
-            strcpy(s_last_at_resp, "UPG_115200");
+        /* Modul hangi hizda acildiysa ona %100 kilitlen (asla senkron kaybetme!) */
+        uint32_t after = jdy_scan_baud();
+        if (after != 0U) {
             return;
         }
-        /* Modul AT+BAUD8 kabul etmediyse guvenle 9600'da kal */
-        uart_set_baud(9600U);
-        strcpy(s_last_at_resp, "STAY_9600");
+        uart_set_baud(cur);
         return;
     }
 
-    /* 3. Reset aninda BLE bagliysa AT cevabi gelmez -> 115200 varsay */
-    uart_set_baud(115200U);
-    strcpy(s_last_at_resp, "ASSUME_115K");
+    /* Reset sirasinda BLE bagli oldugu icin AT cevabi gelmediyse guvenle 9600'da kal */
+    uart_set_baud(9600U);
+    strcpy(s_last_at_resp, "NO_AT_9600");
 }
 
 void BleProto_Init(UART_HandleTypeDef *huart)
