@@ -5,11 +5,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#define BLE_RX_LINE_MAX      96U
+#define BLE_RX_LINE_MAX      160U
 #define BLE_TX_BUF_MAX       300U
 #define BLE_AUTH_TIMEOUT_MS  600000U  /* 10 dk islemsiz kalinca otomatik kilitle */
 #define BLE_AUTH_LOCKOUT_MS  60000U   /* 5 yanlis PIN -> 60 sn kilitlenme */
 #define BLE_AUTH_MAX_FAILS   5U
+#define BLE_OTA_TIMEOUT_MS   30000U   /* OTA sirasinda 30 sn paket gelmezse iptal */
 
 static UART_HandleTypeDef *s_huart = NULL;
 static uint8_t s_rx_byte = 0;
@@ -32,6 +33,14 @@ static uint8_t  s_rename_stage       = 0U;
 static uint32_t s_rename_ts          = 0U;
 static char     s_pending_ble_name[14];
 static char     s_last_at_resp[24]   = "NONE";
+
+/* BLE-OTA W25Q64 alici durumu */
+static bool     s_ota_active         = false;
+static uint32_t s_ota_size           = 0U;
+static uint32_t s_ota_crc32          = 0U;
+static uint32_t s_ota_rx_bytes       = 0U;
+static uint32_t s_ota_last_ms        = 0U;
+static uint32_t s_ota_reboot_ms      = 0U;
 
 static void split_fixed2(float val, char *sign_out, int *whole_out, int *frac_out)
 {
@@ -71,6 +80,12 @@ void BleProto_Init(UART_HandleTypeDef *huart)
     s_auth_lockout_until = 0U;
     s_rename_stage = 0U;
     s_pending_ble_name[0] = '\0';
+    s_ota_active = false;
+    s_ota_size = 0U;
+    s_ota_crc32 = 0U;
+    s_ota_rx_bytes = 0U;
+    s_ota_last_ms = 0U;
+    s_ota_reboot_ms = 0U;
     if (s_huart != NULL) {
         HAL_UART_Receive_IT(s_huart, &s_rx_byte, 1U);
     }
@@ -221,6 +236,92 @@ static bool is_valid_ble_name(const char *s)
     return true;
 }
 
+static uint16_t crc16_ccitt(const uint8_t *buf, uint16_t len)
+{
+    uint16_t crc = 0xFFFFU;
+    for (uint16_t i = 0; i < len; i++) {
+        crc ^= ((uint16_t)buf[i] << 8);
+        for (uint8_t b = 0; b < 8U; b++) {
+            crc = (crc & 0x8000U) ? (uint16_t)((crc << 1) ^ 0x1021U) : (uint16_t)(crc << 1);
+        }
+    }
+    return crc;
+}
+
+static int hex_nibble(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+/* OTAD=<offset_hex>,<hex_bytes>,<crc16_hex> */
+static void handle_ota_data(const char *args, uint32_t now)
+{
+    if (!s_ota_active) {
+        BleProto_SendText("ERR:OTA_NOT_ACTIVE\n");
+        return;
+    }
+    const char *c1 = strchr(args, ',');
+    if (c1 == NULL) {
+        BleProto_SendText("ERR:OTAD_FMT\n");
+        return;
+    }
+    const char *c2 = strchr(c1 + 1, ',');
+    if (c2 == NULL) {
+        BleProto_SendText("ERR:OTAD_FMT\n");
+        return;
+    }
+
+    uint32_t off = (uint32_t)strtoul(args, NULL, 16);
+    uint32_t rx_crc = (uint32_t)strtoul(c2 + 1, NULL, 16);
+    size_t hex_len = (size_t)(c2 - (c1 + 1));
+
+    if (hex_len == 0U || (hex_len & 1U) != 0U || hex_len > 128U) {
+        BleProto_SendText("ERR:OTAD_LEN\n");
+        return;
+    }
+
+    uint16_t byte_len = (uint16_t)(hex_len / 2U);
+    uint8_t raw[64];
+    for (uint16_t i = 0; i < byte_len; i++) {
+        int hi = hex_nibble(c1[1 + (i * 2U)]);
+        int lo = hex_nibble(c1[2 + (i * 2U)]);
+        if (hi < 0 || lo < 0) {
+            BleProto_SendText("ERR:OTAD_HEX\n");
+            return;
+        }
+        raw[i] = (uint8_t)((hi << 4) | lo);
+    }
+
+    if (crc16_ccitt(raw, byte_len) != (uint16_t)rx_crc) {
+        BleProto_SendText("ERR:OTAD_CRC\n");
+        return;
+    }
+
+    s_ota_last_ms = now;
+    char ack[32];
+
+    /* Tekrar gelen paket (ACK kaybi durumunda idempotent kabul et, tekrar yazma!) */
+    if (off + (uint32_t)byte_len <= s_ota_rx_bytes) {
+        snprintf(ack, sizeof(ack), "OK:OTAD=%lX\n", (unsigned long)off);
+        BleProto_SendText(ack);
+        return;
+    }
+    if (off != s_ota_rx_bytes || (off + (uint32_t)byte_len) > s_ota_size) {
+        BleProto_SendText("ERR:OTAD_SEQ\n");
+        return;
+    }
+    if (!SpiFlash_OtaWriteChunk(off, raw, byte_len)) {
+        BleProto_SendText("ERR:OTAD_WRITE\n");
+        return;
+    }
+
+    s_ota_rx_bytes += (uint32_t)byte_len;
+    snprintf(ack, sizeof(ack), "OK:OTAD=%lX\n", (unsigned long)off);
+    BleProto_SendText(ack);
+}
+
 static void process_ble_rename(uint32_t now)
 {
     if (s_rename_stage == 0U || s_tx_busy) {
@@ -309,7 +410,7 @@ static void handle_command(const char *cmd)
         const SpiFlashInfo_t *fi = SpiFlash_GetInfo();
         char msg[200];
         snprintf(msg, sizeof(msg),
-                 "INFO:OTOSUN_SC24_V3.1 DUAL_RNG+NTC+TRANSIT+PSU+CUST+PIN SPIF=%uMB(%lu) AT=%s\n",
+                 "INFO:OTOSUN_SC24_V3.1 DUAL_RNG+NTC+TRANSIT+PSU+CUST+PIN+OTA SPIF=%uMB(%lu) AT=%s\n",
                  fi->present ? (unsigned int)fi->size_mb : 0U,
                  fi->present ? (unsigned long)fi->log_count : 0UL,
                  s_last_at_resp);
@@ -374,7 +475,42 @@ static void handle_command(const char *cmd)
     }
     s_auth_last_ms = now;
 
-    if (strncmp(cmd, "SETPIN=", 7) == 0) {
+    if (strncmp(cmd, "OTAD=", 5) == 0) {
+        handle_ota_data(cmd + 5, now);
+    } else if (strncmp(cmd, "OTASTART=", 9) == 0) {
+        if (LtcCtrl_IsEnabled()) {
+            BleProto_SendText("ERR:OTA_STOP_FIRST\n");
+        } else {
+            const char *comma = strchr(cmd + 9, ',');
+            uint32_t fsz = (uint32_t)strtoul(cmd + 9, NULL, 10);
+            uint32_t fcrc = (comma != NULL) ? (uint32_t)strtoul(comma + 1, NULL, 16) : 0U;
+            if (comma != NULL && SpiFlash_OtaBegin(fsz)) {
+                s_ota_active   = true;
+                s_ota_size     = fsz;
+                s_ota_crc32    = fcrc;
+                s_ota_rx_bytes = 0U;
+                s_ota_last_ms  = now;
+                BleProto_SendText("OK:OTASTART\n");
+            } else {
+                BleProto_SendText("ERR:OTASTART\n");
+            }
+        }
+    } else if (strcmp(cmd, "OTAEND") == 0) {
+        if (!s_ota_active || s_ota_rx_bytes != s_ota_size) {
+            s_ota_active = false;
+            BleProto_SendText("ERR:OTA_INCOMPLETE\n");
+        } else if (SpiFlash_OtaFinalize(s_ota_size, s_ota_crc32)) {
+            s_ota_active = false;
+            s_ota_reboot_ms = now + 350U;
+            BleProto_SendText("OK:OTA_REBOOT\n");
+        } else {
+            s_ota_active = false;
+            BleProto_SendText("ERR:OTA_VERIFY_FAIL\n");
+        }
+    } else if (strcmp(cmd, "OTAABORT") == 0) {
+        s_ota_active = false;
+        BleProto_SendText("OK:OTAABORT\n");
+    } else if (strncmp(cmd, "SETPIN=", 7) == 0) {
         uint32_t npin = 0U;
         if (parse_pin_digits(cmd + 7, &npin) && ChargerFsm_CmdSetBlePin(npin)) {
             BleProto_SendText("OK:SETPIN\n");
@@ -502,8 +638,19 @@ void BleProto_PollCommands(void)
 {
     uint32_t now = HAL_GetTick();
 
+    /* Basarili OTA sonrasi UART TX tamamlansin ve bootloader'a yeniden basla */
+    if (s_ota_reboot_ms != 0U && !s_tx_busy && (int32_t)(now - s_ota_reboot_ms) >= 0) {
+        s_ota_reboot_ms = 0U;
+        NVIC_SystemReset();
+    }
+
+    /* OTA sirasinda 30 sn veri gelmezse guvenle iptal et ve telemetriye don */
+    if (s_ota_active && (now - s_ota_last_ms) >= BLE_OTA_TIMEOUT_MS) {
+        s_ota_active = false;
+    }
+
     /* 10 dk komut gelmezse oturumu otomatik kilitle */
-    if (s_auth_unlocked && (now - s_auth_last_ms) >= BLE_AUTH_TIMEOUT_MS) {
+    if (s_auth_unlocked && !s_ota_active && (now - s_auth_last_ms) >= BLE_AUTH_TIMEOUT_MS) {
         s_auth_unlocked = false;
     }
 
@@ -532,7 +679,7 @@ void BleProto_PollCommands(void)
 
 void BleProto_SendTelemetry(const AdcMeasurements_t *m, const ChargerStatus_t *st)
 {
-    if (s_huart == NULL || s_tx_busy || s_rename_stage != 0U) {
+    if (s_huart == NULL || s_tx_busy || s_rename_stage != 0U || s_ota_active || s_ota_reboot_ms != 0U) {
         return;
     }
     char s_vin, s_vb, s_ib, s_ah, s_tmp, s_ntc, s_pwm, s_it, s_vt, s_ocv;

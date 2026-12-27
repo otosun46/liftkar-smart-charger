@@ -34,4 +34,13 @@ const SpiFlashInfo_t *SpiFlash_GetInfo(void);
 bool SpiFlash_AppendLog(const SpiLogRecord_t *rec);
 bool SpiFlash_ReadLog(uint32_t idx_from_latest, SpiLogRecord_t *out);
 
+/* BLE-OTA W25Q64 Staging API (0x100000 Header + 0x101000 Payload, max 240 KB) */
+#define SPI_OTA_MIN_SIZE    1024U
+#define SPI_OTA_MAX_SIZE    (240U * 1024U)
+
+uint32_t SpiFlash_Crc32(uint32_t crc, const uint8_t *buf, uint32_t len);
+bool SpiFlash_OtaBegin(uint32_t fw_size);
+bool SpiFlash_OtaWriteChunk(uint32_t offset, const uint8_t *data, uint16_t len);
+bool SpiFlash_OtaFinalize(uint32_t fw_size, uint32_t expected_crc32);
+
 #endif /* SPI_FLASH_H */

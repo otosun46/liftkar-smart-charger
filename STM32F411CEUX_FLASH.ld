@@ -41,11 +41,11 @@ _estack = ORIGIN(RAM) + LENGTH(RAM); /* end of "RAM" Ram type memory */
 _Min_Heap_Size = 0x200; /* required amount of heap */
 _Min_Stack_Size = 0x400; /* required amount of stack */
 
-/* Memories definition */
+/* Memories definition (Sector 0 = 16KB Bootloader, Sectors 1..6 = 368KB App, Sector 7 = 128KB FlashStore) */
 MEMORY
 {
   RAM    (xrw)    : ORIGIN = 0x20000000,   LENGTH = 128K
-  FLASH    (rx)    : ORIGIN = 0x8000000,   LENGTH = 512K
+  FLASH  (rx)     : ORIGIN = 0x08004000,   LENGTH = 368K
 }
 
 /* Sections */

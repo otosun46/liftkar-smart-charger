@@ -262,3 +262,128 @@ bool SpiFlash_ReadLog(uint32_t idx_from_latest, SpiLogRecord_t *out)
     }
     return (out->magic == SPI_LOG_MAGIC && out->crc == calc_log_crc(out));
 }
+
+/* =========================================================================
+ *  BLE-OTA W25Q64 Staging (Bootloader ile birebir uyumlu)
+ * ========================================================================= */
+#define OTA_HDR_ADDR        0x100000U
+#define OTA_DATA_ADDR       0x101000U
+#define OTA_HDR_MAGIC       0x4F544133U   /* "OTA3" */
+#define OTA_STATE_PENDING   0x50454E44U   /* "PEND" */
+#define OTA_APP_BASE        0x08004000U
+#define OTA_APP_END         0x08060000U
+
+typedef struct {
+    uint32_t magic;
+    uint32_t state;
+    uint32_t size;
+    uint32_t crc32;
+    uint32_t header_crc;
+} SpiOtaHeader_t;
+
+uint32_t SpiFlash_Crc32(uint32_t crc, const uint8_t *buf, uint32_t len)
+{
+    crc = ~crc;
+    for (uint32_t i = 0; i < len; i++) {
+        crc ^= (uint32_t)buf[i];
+        for (uint32_t b = 0; b < 8U; b++) {
+            uint32_t mask = -(crc & 1U);
+            crc = (crc >> 1) ^ (0xEDB88320U & mask);
+        }
+    }
+    return ~crc;
+}
+
+bool SpiFlash_OtaBegin(uint32_t fw_size)
+{
+    if (!s_info.present || s_hspi == NULL || fw_size < SPI_OTA_MIN_SIZE || fw_size > SPI_OTA_MAX_SIZE) {
+        return false;
+    }
+    /* 1. Once eski basligi sil (yarida kalirsa bootloader kesinlikle dokunmaz) */
+    if (!erase_sector(OTA_HDR_ADDR)) {
+        return false;
+    }
+    /* 2. Gerekli sayida 4KB payload sektorunu temizle */
+    uint32_t n_sec = (fw_size + SPI_LOG_SECTOR_SIZE - 1U) / SPI_LOG_SECTOR_SIZE;
+    for (uint32_t i = 0; i < n_sec; i++) {
+        if (!erase_sector(OTA_DATA_ADDR + (i * SPI_LOG_SECTOR_SIZE))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool SpiFlash_OtaWriteChunk(uint32_t offset, const uint8_t *data, uint16_t len)
+{
+    if (!s_info.present || s_hspi == NULL || data == NULL || len == 0U) {
+        return false;
+    }
+    if ((offset + (uint32_t)len) > SPI_OTA_MAX_SIZE) {
+        return false;
+    }
+
+    uint32_t addr = OTA_DATA_ADDR + offset;
+    uint16_t rem = len;
+    const uint8_t *p = data;
+
+    /* W25Q64 sayfa sinirini (256 byte) asmadan guvenle parcalayarak yaz */
+    while (rem > 0U) {
+        uint16_t page_room = (uint16_t)(256U - (addr & 0xFFU));
+        uint16_t step = (rem < page_room) ? rem : page_room;
+        if (!program_bytes(addr, p, step)) {
+            return false;
+        }
+        addr += step;
+        p    += step;
+        rem  -= step;
+    }
+    return true;
+}
+
+bool SpiFlash_OtaFinalize(uint32_t fw_size, uint32_t expected_crc32)
+{
+    if (!s_info.present || s_hspi == NULL || fw_size < SPI_OTA_MIN_SIZE || fw_size > SPI_OTA_MAX_SIZE) {
+        return false;
+    }
+
+    /* 1. Harici W25Q64 uzerinden tum imaji geri okuyup CRC-32 + Vektor Tablosu dogrula! */
+    uint8_t buf[256];
+    uint32_t crc = 0U;
+    uint32_t vec0 = 0U, vec1 = 0U;
+
+    for (uint32_t off = 0; off < fw_size; off += 256U) {
+#if USE_IWDG
+        HAL_IWDG_Refresh(&hiwdg);
+#endif
+        uint16_t chunk = (uint16_t)(((fw_size - off) > 256U) ? 256U : (fw_size - off));
+        if (!read_bytes(OTA_DATA_ADDR + off, buf, chunk)) {
+            return false;
+        }
+        if (off == 0U) {
+            vec0 = (uint32_t)buf[0] | ((uint32_t)buf[1] << 8) | ((uint32_t)buf[2] << 16) | ((uint32_t)buf[3] << 24);
+            vec1 = (uint32_t)buf[4] | ((uint32_t)buf[5] << 8) | ((uint32_t)buf[6] << 16) | ((uint32_t)buf[7] << 24);
+        }
+        crc = SpiFlash_Crc32(crc, buf, chunk);
+    }
+
+    if (crc != expected_crc32) {
+        return false;
+    }
+    /* Yanlis dosya / 0x08000000 derlenmis dosya korumasi */
+    if (vec0 < 0x20000400U || vec0 > 0x20020000U || (vec0 & 3U) != 0U) {
+        return false;
+    }
+    if (vec1 < OTA_APP_BASE || vec1 >= OTA_APP_END || (vec1 & 1U) == 0U) {
+        return false;
+    }
+
+    /* 2. %100 dogrulandi -> Bootloader icin PEND basligini yaz */
+    SpiOtaHeader_t hdr;
+    hdr.magic      = OTA_HDR_MAGIC;
+    hdr.state      = OTA_STATE_PENDING;
+    hdr.size       = fw_size;
+    hdr.crc32      = expected_crc32;
+    hdr.header_crc = SpiFlash_Crc32(0U, (const uint8_t *)&hdr, 16U);
+
+    return program_bytes(OTA_HDR_ADDR, (const uint8_t *)&hdr, sizeof(hdr));
+}
